@@ -381,7 +381,7 @@
   }
   input.addEventListener('input', autoSize);
   input.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
   });
   sendBtn.onclick = function () { if (running) stopRun(); else send(); };
   updateSendIcon();

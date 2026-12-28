@@ -124,3 +124,8 @@ button{font-family:inherit}
   #menu{display:inline-grid;place-items:center}
   #empty h1{font-size:28px}
 }
+
+/* glossy dark: a lit top edge and soft sheen on raised surfaces */
+:root[data-theme=dark] #main{background:radial-gradient(800px 340px at 50% -12%,rgba(255,255,255,.085),transparent 70%),var(--bg)}
+:root[data-theme=dark] :is(#side,#composer,.step,.sheet,.file-card,.tile,.msg.user .bubble,.chip,#plus-menu){background:linear-gradient(180deg,rgba(255,255,255,.065),rgba(255,255,255,.012) 55%),var(--surface);border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 14px 34px -22px #000}
+:root[data-theme=dark] :is(#new,.icon.round.send){background:linear-gradient(180deg,#fff,#d9d9e2);color:#0b0b0d;box-shadow:inset 0 1px 0 #fff,0 10px 28px -14px rgba(255,255,255,.55)}

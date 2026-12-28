@@ -19,7 +19,7 @@ function mount(app) {
     res.json({
       authed: true,
       gemini: last4(g),
-      agModel: getSetting('ag_model') || 'gemini-3.8-flash',
+      agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
       agBudget: Number(getSetting('ag_budget')) || 250000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
       agRevision: getSetting('ag_revision') === null ? '2026-05-20' : getSetting('ag_revision'),
@@ -36,6 +36,19 @@ function mount(app) {
     res.json({ gemini: last4(getSecretSetting('gemini_key')) });
   });
 
+  // models the Antigravity agent accepts, narrowed to what this key can see
+  const AGENT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash'];
+  app.get('/api/admin/models', requireAdmin, async (req, res) => {
+    const key = getSecretSetting('gemini_key');
+    if (!key) return res.status(400).json({ error: 'Save a Gemini key to load models.' });
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) return res.status(400).json({ error: 'Google rejected the key or the request (HTTP ' + r.status + ').' });
+      const have = new Set(((await r.json()).models || []).map((m) => String(m.name).replace(/^models\//, '')));
+      res.json({ models: AGENT_MODELS.filter((m) => have.has(m)) });
+    } catch (_) { res.status(502).json({ error: 'Could not reach Google to load models.' }); }
+  });
+
   app.post('/api/admin/engine', requireAdmin, (req, res) => {
     const b = req.body || {};
     if (typeof b.agModel === 'string' && b.agModel.trim()) setSetting('ag_model', b.agModel.trim().slice(0, 80));
@@ -47,7 +60,7 @@ function mount(app) {
     setSetting('engine', 'antigravity');
     res.json({
       engine: 'antigravity',
-      agModel: getSetting('ag_model') || 'gemini-3.8-flash',
+      agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
       agBudget: Number(getSetting('ag_budget')) || 250000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
       agRevision: getSetting('ag_revision') === null ? '2026-05-20' : getSetting('ag_revision')

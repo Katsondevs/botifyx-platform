@@ -53,7 +53,7 @@ function view(s){
   keys.appendChild(h('div',{class:'row'},[h('label',{text:'Gemini'},[g])]));
   keys.appendChild(h('div',{},[h('button',{class:'btn primary',text:'Save key',on:{click:function(){
     api('/api/admin/keys',{gemini:g.value}).then(function(r){
-      g.value=''; msg(keys,'Saved.'); g.placeholder=r.gemini?'Saved ('+r.gemini+')':'Gemini API key';
+      g.value=''; msg(keys,'Saved.'); document.dispatchEvent(new Event('bx-key')); g.placeholder=r.gemini?'Saved ('+r.gemini+')':'Gemini API key';
     }).catch(function(e){msg(keys,e.message,true)});
   }}})]));
   root.appendChild(keys);
@@ -63,12 +63,15 @@ function view(s){
     h('h2',{text:'Antigravity agent'}),
     h('p',{class:'muted small',text:'Botifyx runs only Google\'s managed Antigravity agent. Commands execute inside Google\'s isolated Linux sandbox.'})
   ]);
-  var am=h('input',{value:s.agModel||'gemini-3.8-flash'});
+  var cur=s.agModel||'gemini-3.8-flash', am=h('select',{}), note=h('div',{class:'muted'});
+  function fill(list){ am.innerHTML=''; if(list.indexOf(cur)<0) list=[cur].concat(list); list.forEach(function(m){ var o=h('option',{value:m,text:m}); if(m===cur) o.selected=true; am.appendChild(o); }); }
+  function loadModels(){ api('/api/admin/models').then(function(r){ fill(r.models); note.textContent=''; }).catch(function(e){ note.textContent=e.message; }); }
+  am.onchange=function(){ cur=am.value; }; fill([]); loadModels(); document.addEventListener('bx-key', loadModels);
   var ab=h('input',{type:'number',value:String(s.agBudget||250000),min:'10000',max:'5000000',step:'10000'});
   var aa=h('input',{value:s.agAgent||'antigravity-preview-09-2026'});
   var ar=h('input',{value:s.agRevision==null?'2026-05-20':s.agRevision});
   ep.appendChild(h('div',{class:'row'},[
-    h('label',{text:'Model'},[am]),
+    h('label',{text:'Model'},[am]),note,
     h('label',{text:'Token budget per message'},[ab])
   ]));
   ep.appendChild(h('div',{class:'row'},[

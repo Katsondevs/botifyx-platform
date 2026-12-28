@@ -81,4 +81,7 @@ try {
   if (cur !== 'antigravity') setSetting('engine', 'antigravity');
 } catch (_) {}
 
+// Flash-Lite became the default model: move existing installs over once
+if (!getSetting('model_default_v2')) { setSetting('ag_model', 'gemini-3.5-flash-lite'); setSetting('model_default_v2', '1'); }
+
 module.exports = { db, DATA_DIR, SECRET, now, uid, getSetting, setSetting, getSecretSetting, setSecretSetting };

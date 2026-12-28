@@ -35,7 +35,7 @@ function cfg() {
   return {
     key: getSecretSetting('gemini_key'),
     agent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
-    model: getSetting('ag_model') || 'gemini-3.8-flash',
+    model: getSetting('ag_model') || 'gemini-3.5-flash-lite',
     budget: Number(getSetting('ag_budget')) || 250000,
     revision: rv === null ? '2026-05-20' : rv
   };

@@ -4,21 +4,70 @@ const os = require('os');
 const { WebSocketServer } = require('ws');
 const pty = require('node-pty');
 const { userFromReq } = require('./auth');
+const path = require('path');
+const { execFile } = require('child_process');
+const run = require('util').promisify(execFile);
 const { userPaths } = require('./files');
-const { agentEnv } = require('./exec');
+const { db, DATA_DIR } = require('./db');
 
-const RCFILE = '/opt/kawaii/bashrc';
+const BASE_ROOTFS = process.env.ROOTFS_DIR || '/opt/rootfs';
+const TERM_DIR = path.join(DATA_DIR, 'term');
 const MAX_PER_USER = 4;
 const BUFFER_LIMIT = 200000;
 const TTL = 12 * 3600 * 1000;
 const sessions = new Map(); // `${uid}:${sid}` -> session
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-function create(key, user, cols, rows) {
-  const paths = userPaths(user.id);
-  const env = Object.assign(agentEnv(paths.home), { TERM: 'xterm-256color', COLORTERM: 'truecolor', SHELL: '/bin/bash' });
-  const args = fs.existsSync(RCFILE) ? ['--rcfile', RCFILE, '-i'] : ['-i'];
-  const p = pty.spawn('/bin/bash', args, { name: 'xterm-256color', cols, rows, cwd: paths.files, env });
+db.exec('CREATE TABLE IF NOT EXISTS term_uids (n INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT UNIQUE NOT NULL)');
+function uidFor(userId) {
+  db.prepare('INSERT OR IGNORE INTO term_uids(user_id) VALUES(?)').run(userId);
+  return 200000 + db.prepare('SELECT n FROM term_uids WHERE user_id=?').get(userId).n;
+}
+
+// Shells run as unprivileged users, so everything the app stores must be closed to them.
+function lockData() {
+  fs.mkdirSync(TERM_DIR, { recursive: true });
+  for (const name of fs.readdirSync(DATA_DIR)) {
+    if (name === 'term') continue;
+    const p = path.join(DATA_DIR, name), st = fs.lstatSync(p);
+    if (!st.isSymbolicLink()) fs.chmodSync(p, st.isDirectory() ? 0o700 : 0o600);
+  }
+  fs.chmodSync(DATA_DIR, 0o711);
+  fs.chmodSync(TERM_DIR, 0o711);
+}
+
+const preparing = new Map();
+function prepare(userId) {
+  if (!preparing.has(userId)) preparing.set(userId, setup(userId).finally(() => preparing.delete(userId)));
+  return preparing.get(userId);
+}
+async function setup(userId) {
+  if (process.getuid() !== 0 || !fs.existsSync(BASE_ROOTFS)) throw new Error('The terminal is not available on this server.');
+  lockData();
+  const uid = uidFor(userId), dir = path.join(TERM_DIR, userId);
+  const env = { uid, rootfs: path.join(dir, 'rootfs'), work: path.join(dir, 'workspace') };
+  if (fs.existsSync(dir)) return env;
+  // build beside the final path so a half-made system is never used
+  const tmp = dir + '.tmp';
+  await run('rm', ['-rf', tmp]);
+  fs.mkdirSync(path.join(tmp, 'workspace'), { recursive: true });
+  await run('cp', ['-a', BASE_ROOTFS, path.join(tmp, 'rootfs')]);
+  fs.writeFileSync(path.join(tmp, 'rootfs', 'root', '.bashrc'), "umask 022\nPS1='\\[\\e[1;35m\\]botifyx\\[\\e[0m\\]:\\w\\$ '\nalias ls='ls --color=auto'\n");
+  await run('chown', ['-R', '-h', uid + ':' + uid, tmp]);
+  fs.chmodSync(tmp, 0o700);
+  fs.renameSync(tmp, dir);
+  return env;
+}
+
+function create(key, user, env, cols, rows) {
+  const id = String(env.uid);
+  const args = ['--reuid', id, '--regid', id, '--clear-groups', '--no-new-privs',
+    'proot', '-0', '-r', env.rootfs, '-b', '/dev', '-b', '/proc', '-b', '/etc/resolv.conf',
+    '-b', env.work + ':/workspace', '-w', '/workspace', '/bin/bash', '-i'];
+  // a fresh environment: nothing from the server process is passed through
+  const p = pty.spawn('setpriv', args, { name: 'xterm-256color', cols, rows, cwd: '/', env: {
+    HOME: '/root', PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    TERM: 'xterm-256color', LANG: 'C.UTF-8', PROOT_TMP_DIR: path.join(env.rootfs, 'tmp') } });
   const s = { key, userId: user.id, pty: p, buf: [], size: 0, clients: new Set(), last: Date.now() };
   p.onData((d) => {
     s.buf.push(d); s.size += d.length;
@@ -31,6 +80,7 @@ function create(key, user, cols, rows) {
 }
 
 function attach(server) {
+  lockData();
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on('upgrade', (req, socket, head) => {
     const reject = (l) => { socket.write(`HTTP/1.1 ${l}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
@@ -42,7 +92,7 @@ function attach(server) {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req, url, user));
   });
 
-  wss.on('connection', (ws, req, url, user) => {
+  wss.on('connection', async (ws, req, url, user) => {
     const sid = url.searchParams.get('sid') || '';
     const cols = clamp(parseInt(url.searchParams.get('cols'), 10) || 80, 10, 500);
     const rows = clamp(parseInt(url.searchParams.get('rows'), 10) || 24, 4, 200);
@@ -51,7 +101,12 @@ function attach(server) {
     let s = sessions.get(key);
     if (!s) {
       if ([...sessions.values()].filter((x) => x.userId === user.id).length >= MAX_PER_USER) return ws.close(4002, 'too many sessions');
-      s = create(key, user, cols, rows);
+      try {
+        ws.send('Starting your Linux workspace...\r\n');
+        const env = await prepare(user.id);
+        if (ws.readyState !== 1) return;
+        s = sessions.get(key) || create(key, user, env, cols, rows);
+      } catch (e) { console.error('terminal', e.message); ws.send(e.message + '\r\n'); return ws.close(1011, 'unavailable'); }
     } else { try { s.pty.resize(cols, rows); } catch (_) {} }
     s.clients.add(ws); s.last = Date.now(); ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });

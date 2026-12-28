@@ -1,4 +1,5 @@
 'use strict';
+process.umask(0o077);
 const path = require('path');
 const http = require('http');
 const express = require('express');
