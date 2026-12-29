@@ -15,11 +15,19 @@ db.exec(`
 CREATE TABLE IF NOT EXISTS ag_env (user_id TEXT PRIMARY KEY, env_id TEXT NOT NULL, updated INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ag_conv (conv_id TEXT PRIMARY KEY, last_id TEXT NOT NULL);
 `);
+try { db.exec("ALTER TABLE ag_conv ADD COLUMN mode TEXT NOT NULL DEFAULT 'build'"); } catch (_) {}
+const getMode = (c) => { const r = db.prepare('SELECT mode FROM ag_conv WHERE conv_id=?').get(c); return r ? r.mode : null; };
+// Google will not continue an interaction with different tools, so a new chain carries the chat as text.
+function history(convId) {
+  const rows = db.prepare('SELECT role,text FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 13').all(convId).slice(1).reverse();
+  const t = rows.filter((m) => m.text).map((m) => (m.role === 'user' ? 'User: ' : 'Assistant: ') + m.text.slice(0, 3000)).join('\n\n');
+  return t ? '[Earlier in this chat, for context:]\n' + t.slice(-12000) + '\n[End of earlier chat]\n\n' : '';
+}
 const getEnv = (u) => { const r = db.prepare('SELECT env_id FROM ag_env WHERE user_id=?').get(u); return r ? r.env_id : null; };
 const setEnv = (u, e) => db.prepare('INSERT INTO ag_env(user_id,env_id,updated) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET env_id=excluded.env_id,updated=excluded.updated').run(u, e, now());
 const clearEnv = (u) => db.prepare('DELETE FROM ag_env WHERE user_id=?').run(u);
 const getLast = (c) => { const r = db.prepare('SELECT last_id FROM ag_conv WHERE conv_id=?').get(c); return r ? r.last_id : null; };
-const setLast = (c, i) => db.prepare('INSERT INTO ag_conv(conv_id,last_id) VALUES(?,?) ON CONFLICT(conv_id) DO UPDATE SET last_id=excluded.last_id').run(c, i);
+const setLast = (c, i, m) => db.prepare('INSERT INTO ag_conv(conv_id,last_id,mode) VALUES(?,?,?) ON CONFLICT(conv_id) DO UPDATE SET last_id=excluded.last_id,mode=excluded.mode').run(c, i, m);
 const clearLast = (c) => db.prepare('DELETE FROM ag_conv WHERE conv_id=?').run(c);
 
 const abortErr = () => { const e = new Error('aborted'); e.name = 'AbortError'; return e; };
@@ -353,25 +361,32 @@ async function execute(run, user, message, attachments) {
     // Plan mode gets a throwaway sandbox with no code tool and no GitHub token, so the user's files cannot change.
     const tools = plan ? [{ type: 'google_search' }, { type: 'url_context' }] : TOOLS;
     let body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: plan ? 'remote' : envId || envConfig() };
-    prev = getLast(run.convId);
+    const mode = plan ? 'plan' : 'build';
+    const freshInput = () => [{ type: 'text', text: history(run.convId) + input[0].text }, ...input.slice(1)];
+    prev = getMode(run.convId) === mode ? getLast(run.convId) : null;
     if (prev) body.previous_interaction_id = prev;
+    else body.input = freshInput();
 
     let freshTried = false;
     for (let turn = 0; turn < 8; turn++) {
       const st = { cmdIds: [] }; let r;
       try { r = await withRetry(() => streamOnce(run, c, body, st), sig, onWait); }
       catch (e) {
+        if (body.previous_interaction_id === prev && prev && /tools must match/i.test(e.message)) {
+          clearLast(run.convId); prev = null; delete body.previous_interaction_id; body.input = freshInput();
+          turn -= 1; continue;
+        }
         if (e.status === 404 && !plan && !freshTried && (envId || prev)) {
           freshTried = true; clearEnv(user.id); clearLast(run.convId); envId = null; prev = null;
           run.text('Your previous sandbox expired, so I started a fresh one.\n\n');
           await sync();
-          body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: envId || envConfig() };
+          body = { agent: c.agent, input: freshInput(), agent_config: agentConfig, tools, environment: envId || envConfig() };
           turn -= 1; continue;
         }
         throw e;
       }
       if (!plan && r.envId && r.envId !== envId) { envId = r.envId; setEnv(user.id, envId); }
-      if (r.id) setLast(run.convId, r.id);
+      if (r.id) setLast(run.convId, r.id, mode);
       await reconcile(run, c, r.id, st);
 
       if (!plan && r.status === 'requires_action' && r.id) {
@@ -381,7 +396,7 @@ async function execute(run, user, message, attachments) {
           results.push({ type: 'function_result', name: fc.name, call_id: fc.id, result });
         }
         if (!results.length) break;
-        body = { agent: c.agent, previous_interaction_id: r.id, environment: envId, input: results, agent_config: agentConfig };
+        body = { agent: c.agent, previous_interaction_id: r.id, environment: envId, input: results, agent_config: agentConfig, tools };
         continue;
       }
       if (r.status === 'incomplete') run.text('\n\nI reached the token budget for this message. Say continue and I will pick up where I left off.');

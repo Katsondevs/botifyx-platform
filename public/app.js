@@ -434,9 +434,15 @@
     document.body.classList.remove('menu');
     var body = openSheet('Settings');
     api('/api/me').then(function (me) {
-      var trow = el('div', 'setrow'), tl = el('div');
-      tl.appendChild(el('b', '', 'Theme'));
-      tl.appendChild(el('p', '', 'Choose light or dark.'));
+      function group(name) { body.appendChild(el('h4', 'setlabel', name)); var g = el('div', 'setgroup'); body.appendChild(g); return g; }
+      function row(g, title, sub, control) {
+        var r = el('div', 'setrow'), l = el('div');
+        l.appendChild(el('b', '', title)); l.appendChild(el('p', '', sub)); r.appendChild(l);
+        if (control) r.appendChild(control);
+        g.appendChild(r);
+      }
+      var out = el('a', 'btn', 'Log out'); out.href = '/logout';
+      row(group('Account'), 'Signed in', me.email, out);
       var seg = el('div', 'seg'), curT = document.documentElement.dataset.theme;
       ['dark', 'light'].forEach(function (t) {
         var b = el('button', curT === t ? 'on' : '', t === 'dark' ? 'Dark' : 'Light'); b.type = 'button';
@@ -447,11 +453,11 @@
         };
         seg.appendChild(b);
       });
-      trow.appendChild(tl); trow.appendChild(seg); body.appendChild(trow);
-      body.appendChild(el('p', 'muted', 'Agent runs in Google\'s Antigravity sandbox. Commands execute automatically there.'));
-      body.appendChild(el('p', 'muted', 'Signed in as ' + me.email));
-      var out = el('a', 'btn', 'Log out'); out.href = '/logout'; body.appendChild(out);
-    });
+      row(group('Appearance'), 'Theme', 'How Axon looks on this device', seg);
+      var agent = group('Agent');
+      row(agent, 'Sandbox', 'Agent 1 runs commands automatically in its own Google Antigravity sandbox.');
+      row(agent, 'Plan mode', 'Tick the box under the message field to plan without changing files.');
+    }).catch(function (e) { body.appendChild(el('p', '', e.message)); });
   };
 
   $('#new').onclick = newChat;

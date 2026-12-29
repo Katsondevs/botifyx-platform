@@ -38,3 +38,10 @@ html:has(.site),html:has(.authbody){background:#000}
 .tab.active{border-color:#fff}
 .adm .panel{background:linear-gradient(180deg,#141416,#0a0a0b);box-shadow:inset 0 1px 0 rgba(255,255,255,.09)}
 #empty h1{font-weight:400;font-size:clamp(30px,5vw,42px)}
+
+.side-top{display:flex;align-items:center;justify-content:space-between}
+.setlabel{margin:18px 0 8px;font:500 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.setlabel:first-child{margin-top:0}
+.setgroup{border:1px solid var(--line);border-radius:16px;padding:0 14px}
+.setgroup .setrow>div:first-child{min-width:0;overflow-wrap:anywhere}
+.setgroup .setrow:last-child{border-bottom:0}
