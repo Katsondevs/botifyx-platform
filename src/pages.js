@@ -3,16 +3,16 @@
 const SUPPORT = process.env.SUPPORT_EMAIL ? `<a href="mailto:${process.env.SUPPORT_EMAIL}">${process.env.SUPPORT_EMAIL}</a>` : 'the support address that will be listed on this site before launch';
 const UPDATED = 'December 17, 2026';
 
-const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10.5l7 5.5-7 5.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 22h6" stroke="#8ef0d4" stroke-width="3" stroke-linecap="round"/></svg>';
+const MARK = '<img class="ax" src="/axon.svg" alt="Axon">';
 
-const head = (title, desc) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>try{document.documentElement.dataset.theme=localStorage.getItem("bx.theme")||"dark"}catch(e){}</script><title>${title}</title><meta name="description" content="${desc}"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=JetBrains+Mono:wght@400;600&display=swap"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/warm.css"></head>`;
+const head = (title, desc) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>try{document.documentElement.dataset.theme=localStorage.getItem("bx.theme")||"dark"}catch(e){}</script><title>${title}</title><meta name="description" content="${desc}"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;600&display=swap"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/grok.css"></head>`;
 
-const header = () => `<header class="top"><div class="wrap bar"><a class="brand" href="/?landing">${MARK}<span>Botifyx</span></a><nav aria-label="Main"><a href="/#agent">Meet Agent 1</a><a href="/docs">Docs</a><a href="/login">Log in</a><a class="btn primary" href="/signup">Create account</a></nav></div></header>`;
+const header = () => `<header class="top"><div class="wrap bar"><a class="brand" href="/?landing">${MARK}</a><nav aria-label="Main"><a href="/#agent">Meet Agent 1</a><a href="/docs">Docs</a><a href="/login">Log in</a><a class="btn primary" href="/signup">Create account</a></nav></div></header>`;
 
-const footer = () => `<footer class="foot"><div class="wrap foot-grid"><div><a class="brand" href="/?landing">${MARK}<span>Botifyx</span></a><p class="muted small">Describe what you want built. Agent 1 does the work and shows you every step.</p></div><div><h3>Product</h3><a href="/#agent">Meet Agent 1</a><a href="/#can-do">What it can do</a><a href="/docs">Docs</a><a href="/signup">Create an account</a></div><div><h3>Legal</h3><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refunds">Refund Policy</a><a href="/billing">Billing</a></div></div><div class="wrap foot-base"><span>&copy; 2026 Botifyx. All rights reserved.</span><span>Gemini is a trademark of its owner.</span></div></footer>`;
+const footer = () => `<section class="madeby"><span>Made by</span><img src="/botifyx.svg" alt="BOTIFYX"></section><footer class="foot"><div class="wrap foot-grid"><div><a class="brand" href="/?landing">${MARK}</a><p class="muted small">Describe what you want built. Agent 1 does the work and shows you every step.</p></div><div><h3>Product</h3><a href="/#agent">Meet Agent 1</a><a href="/#can-do">What it can do</a><a href="/docs">Docs</a><a href="/signup">Create an account</a></div><div><h3>Legal</h3><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refunds">Refund Policy</a><a href="/billing">Billing</a></div></div><div class="wrap foot-base"><span>&copy; 2026 Botifyx. All rights reserved.</span><span>Gemini is a trademark of its owner.</span></div></footer>`;
 
 const shell = (title, desc, body, cls) => head(title, desc) + `<body class="site ${cls || ''}">${header()}${body}${footer()}</body></html>`;
-const prose = (title, body) => shell(title + ' | Botifyx', title, `<main class="wrap prose"><h1>${title}</h1><p class="muted">Last updated ${UPDATED}</p>${body}</main>`);
+const prose = (title, body) => shell(title + ' | Axon', title, `<main class="wrap prose"><h1>${title}</h1><p class="muted">Last updated ${UPDATED}</p>${body}</main>`);
 
 function landing() {
   const cap = [
@@ -23,12 +23,12 @@ function landing() {
     ['Sends things back', 'Ask for a download and Agent 1 zips the files and hands you a card to tap. Upload files and photos the same way with the + button.'],
     ['Stop any time', 'Every command is visible as it runs, and one button stops the agent.']
   ].map(([t, d]) => `<article class="cap"><h3>${t}</h3><p>${d}</p></article>`).join('');
-  return shell('Botifyx | Describe it. Agent 1 builds it.', 'Botifyx is a coding platform where an AI agent runs real commands, writes real files and streams every step live.', `
+  return shell('Axon | Describe it. Agent 1 builds it.', 'Axon is a coding platform where an AI agent runs real commands, writes real files and streams every step live.', `
 <main>
 <section class="hero wrap">
   <div class="hero-copy">
     <h1>Software, built from a plain description.</h1>
-    <p class="lead">Botifyx gives you a coding agent that writes files, runs commands and shows its work as it goes, powered by Google Antigravity.</p>
+    <p class="lead">Axon gives you a coding agent that writes files, runs commands and shows its work as it goes, powered by Google Antigravity.</p>
     <div class="cta"><a class="btn primary big" href="/signup">Create account</a><a class="btn big" href="/login">Log in</a></div>
     <p class="muted small">Free while we test. No card needed.</p>
   </div>
@@ -58,7 +58,7 @@ function landing() {
   </div>
 </section>
 
-<section class="wrap block" id="can-do"><h2>What Botifyx can do</h2><div class="caps">${cap}</div></section>
+<section class="wrap block" id="can-do"><h2>What Axon can do</h2><div class="caps">${cap}</div></section>
 
 <section class="wrap block"><h2>How it works</h2>
   <ol class="steps">
@@ -80,10 +80,10 @@ function landing() {
 
 const authPage = (mode) => {
   const login = mode === 'login';
-  return head((login ? 'Log in' : 'Create your account') + ' | Botifyx', 'Botifyx account') + `<body class="authbody">
-<main class="auth"><section class="auth-form"><a class="brand" href="/?landing">${MARK}<span>Botifyx</span></a>
+  return head((login ? 'Log in' : 'Create your account') + ' | Axon', 'Axon account') + `<body class="authbody">
+<main class="auth"><section class="auth-form"><a class="brand" href="/?landing">${MARK}</a>
 <form id="f" class="card" novalidate>
-<h1>${login ? 'Log in to Botifyx' : 'Create your account'}</h1>
+<h1>${login ? 'Log in to Axon' : 'Create your account'}</h1>
 <label>Email<input name="email" type="email" autocomplete="email" required></label>
 <label>Password<input name="password" type="password" autocomplete="${login ? 'current-password' : 'new-password'}" minlength="8" required></label>
 <p class="err" id="err" role="alert"></p>
@@ -98,7 +98,7 @@ if(r.ok){location.href='/app';return}err.textContent=j.error||'Something went wr
 </script></body></html>`;
 };
 
-const docs = () => shell('Docs | Botifyx', 'How to use Botifyx and Agent 1', `<main class="wrap prose"><h1>Docs</h1><p class="muted">Everything you need to get productive with Agent 1.</p>
+const docs = () => shell('Docs | Axon', 'How to use Axon and Agent 1', `<main class="wrap prose"><h1>Docs</h1><p class="muted">Everything you need to get productive with Agent 1.</p>
 <h2>Getting started</h2><p>Create an account, open the chat and describe what you want built. Agent 1 plans the work, runs commands in your private workspace and replies with what it did. Each conversation keeps its own history.</p>
 <h2>Uploading files and photos</h2><p>Tap the <b>+</b> button next to the message box and choose Files, Photos or Camera. Uploads are saved to the <code>uploads</code> folder in your workspace (25 MB per file) and attached to your message. Agent 1 can read text files and see photos.</p>
 <h2>Your files</h2><p>Open <b>Files</b> in the sidebar to browse your workspace, download a file, download a whole folder as a zip, or delete things. When Agent 1 sends you something it appears in the chat as a download card and is also saved in the <code>outputs</code> folder.</p>
@@ -133,6 +133,6 @@ const refunds = () => prose('Refund Policy', `<h2>Today</h2><p>Botifyx is free, 
 <h2>When paid plans launch</h2><p>This page will explain how refunds work for each plan, including how to request one. We will publish the final policy before any payment is taken.</p>
 <h2>Questions</h2><p>Contact ${SUPPORT}.</p>`);
 
-const notFound = () => shell('Not found | Botifyx', 'Page not found', '<main class="wrap prose"><h1>That page does not exist</h1><p><a href="/?landing">Back to the home page</a></p></main>');
+const notFound = () => shell('Not found | Axon', 'Page not found', '<main class="wrap prose"><h1>That page does not exist</h1><p><a href="/?landing">Back to the home page</a></p></main>');
 
 module.exports = { landing, login: () => authPage('login'), signup: () => authPage('signup'), docs, terms, privacy, billing, refunds, notFound };

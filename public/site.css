@@ -1,5 +1,5 @@
-:root{--bg:#f4f5f7;--surface:#fff;--soft:#eceef2;--ink:#14161c;--muted:#5f6673;--line:#e1e4ea;--brand:#5b3df5;--brand-ink:#fff;--ok:#12a37f;--bad:#d6335a;--shadow:0 1px 2px rgba(20,22,28,.05),0 18px 40px -22px rgba(20,22,28,.28);--display:"Bricolage Grotesque","DM Sans",system-ui,sans-serif;--body:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:light}
-:root[data-theme=dark]{--bg:#060607;--surface:#121215;--soft:#1d1d22;--ink:#fff;--muted:#a9a9b5;--line:#28282f;--brand:#7d6bf5;--brand-ink:#fff;--ok:#5fd6b0;--bad:#ff7a93;--shadow:0 22px 50px -22px #000;color-scheme:dark}
+:root{--bg:#f4f5f7;--surface:#fff;--soft:#eceef2;--ink:#14161c;--muted:#5f6673;--line:#e1e4ea;--brand:#5b3df5;--brand-ink:#fff;--ok:#12a37f;--bad:#d6335a;--shadow:0 1px 2px rgba(20,22,28,.05),0 18px 40px -22px rgba(20,22,28,.28);--display:"Geist",system-ui,sans-serif;--body:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:light}
+:root[data-theme=dark]{--bg:#000;--surface:#0c0c0d;--soft:#17171a;--ink:#fff;--muted:#8d8d95;--line:#222226;--brand:#fff;--brand-ink:#000;--ok:#5fd6b0;--bad:#ff7a93;--shadow:0 30px 70px -40px rgba(255,255,255,.12);color-scheme:dark}
 [hidden]{display:none!important}
 html{background:var(--bg)}
 body{background:radial-gradient(900px 480px at 78% -8%,color-mix(in srgb,var(--brand) 11%,transparent),transparent),var(--bg)}
@@ -90,3 +90,7 @@ label{display:flex;flex-direction:column;gap:6px;font-weight:500;font-size:15px}
 input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--line);border-radius:14px;padding:11px 14px}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .err{color:var(--bad);min-height:1.4em;margin:0;font-size:15px}
+
+.ax{height:30px;width:auto;display:block}
+:root:not([data-theme=dark]) .ax{filter:invert(1)}
+:root[data-theme=dark] :is(h1,h2){background:linear-gradient(180deg,#fff 35%,#8b8b93);-webkit-background-clip:text;background-clip:text;color:transparent}

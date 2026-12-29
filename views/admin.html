@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><script>try{document.documentElement.dataset.theme=localStorage.getItem("bx.theme")||"dark"}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>Admin | Botifyx</title>
+<meta name="robots" content="noindex"><title>Admin | Axon</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/site.css">
@@ -29,7 +29,7 @@ function msg(p,t,bad){var m=p.querySelector('.msg');if(!m){m=h('p',{class:'msg'}
 function loginView(){
   root.innerHTML='';
   var p=h('form',{class:'panel',style:'max-width:380px;margin:12vh auto 0'},[
-    h('h2',{text:'Botifyx admin'}),
+    h('h2',{text:'Axon admin'}),
     h('label',{text:'Password'},[h('input',{type:'password',name:'p',autocomplete:'current-password',autofocus:''})]),
     h('button',{class:'btn primary',type:'submit',text:'Log in'})
   ]);
@@ -40,7 +40,7 @@ function loginView(){
 function view(s){
   root.innerHTML='';
   root.appendChild(h('div',{class:'top2'},[
-    h('h1',{text:'Botifyx admin',style:'margin:0;font-size:32px'}),
+    h('h1',{text:'Axon admin',style:'margin:0;font-size:32px'}),
     h('button',{class:'btn',text:'Log out',on:{click:function(){api('/api/admin/logout',{}).then(loginView)}}})
   ]));
 
