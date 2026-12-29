@@ -3,6 +3,9 @@
   var $ = function (s) { return document.querySelector(s); };
   var chat = $('#chat'), msgs = $('#messages'), input = $('#input'), sendBtn = $('#send'), atts = [];
   var convId = null, es = null, runId = null, running = false, stick = true, uploading = 0;
+  var planBox = $('#plan');
+  try { planBox.checked = localStorage.getItem('bx.plan') === '1'; } catch (_) {}
+  planBox.onchange = function () { try { localStorage.setItem('bx.plan', planBox.checked ? '1' : '0'); } catch (_) {} };
   var liveRoot = null, liveMd = null, statusEl = null, stepEls = {};
 
   function api(url, opt) {
@@ -29,7 +32,12 @@
     else { var ic = el('div', 'ficon'); ic.innerHTML = FILE_SVG; t.appendChild(ic); var tx = el('div', 'ttxt'); tx.appendChild(el('b', '', a.name)); tx.appendChild(el('span', '', a.size ? size(a.size) : 'File')); t.appendChild(tx); }
     return t;
   }
-  function scroll(force) { if (force || stick) chat.scrollTop = chat.scrollHeight; }
+  // Only jump when the person acts (send, open a chat, tap the arrow). Never follow the agent's typing.
+  function scroll(force) {
+    if (force) chat.scrollTop = chat.scrollHeight;
+    stick = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 80;
+    $('#down').hidden = stick;
+  }
   chat.addEventListener('scroll', function () {
     stick = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 80;
     $('#down').hidden = stick;
@@ -59,6 +67,7 @@
     return api('/api/conversations').then(function (r) {
       var box = $('#convs'); box.innerHTML = '';
       (r.conversations || []).forEach(function (c) {
+        if (c.id === convId) $('#title').textContent = c.title || 'Chat';
         var row = el('div', 'conv' + (c.id === convId ? ' on' : ''));
         var t = el('button', 't', c.title || 'Chat'); t.type = 'button';
         t.onclick = function () { loadConv(c.id); document.body.classList.remove('menu'); };
@@ -214,7 +223,7 @@
     msgs.appendChild(liveRoot);
     ticker = setInterval(function () { var s = Math.floor((Date.now() - start) / 1000); time.textContent = s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }, 1000);
     stepEls = {}; textSeg = null; stopWanted = false;
-    running = true; updateSendIcon();
+    running = true; planBox.disabled = true; updateSendIcon();
     stick = true; scroll(true);
   }
   function setStatus(text) { if (statusEl) statusEl.querySelector('.label').textContent = text || 'Working'; }
@@ -248,7 +257,7 @@
     if (statusEl) statusEl.remove();
     liveRoot.classList.remove('live');
     liveRoot = statusEl = null;
-    running = false; runId = null;
+    running = false; runId = null; planBox.disabled = false;
     updateSendIcon();
   }
 
@@ -316,7 +325,7 @@
     var text = input.value.trim();
     if (running || (!text && !atts.length)) return;
     if (uploading) return toast('Wait for uploads to finish');
-    var payload = { message: text, conversationId: convId, attachments: atts.slice() };
+    var payload = { plan: planBox.checked, message: text, conversationId: convId, attachments: atts.slice() };
     addUser(text, atts.slice());
     input.value = ''; autoSize(); atts = []; renderAtts();
     beginLive();

@@ -310,6 +310,25 @@ async function sendFile(run, c, envId, userId, args) {
 }
 
 // ---------- the run ----------
+const PLAN_ON = '[PLAN MODE IS ON. Only discuss and plan. Never create, edit or delete files or run commands, even if asked. Your workspace files are not reachable in this mode. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
+const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
+
+// Short chat title written by Gemini. On any failure the prompt-based title stays.
+async function makeTitle(run, c, message) {
+  try {
+    const n = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE conv_id=? AND role='user'").get(run.convId).n;
+    if (n !== 1 || !c.key) return;
+    const reply = run.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const text = 'Write a title of 2 to 6 words for this chat. Reply with the title only.\n\nUser: ' + message.slice(0, 1500) + '\n\nAssistant: ' + reply.slice(0, 1500);
+    const r = await fetch(`${BASE}/models/${encodeURIComponent(c.model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ text }] }] }) });
+    if (!r.ok) return console.error('title failed: HTTP', r.status);
+    const j = await r.json();
+    const out = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('');
+    const title = out.trim().split('\n')[0].replace(/^["'#*\s]+|["'*.\s]+$/g, '').slice(0, 60);
+    if (title) db.prepare('UPDATE conversations SET title=? WHERE id=?').run(title, run.convId);
+  } catch (e) { console.error('title failed:', e.message); }
+}
+
 async function execute(run, user, message, attachments) {
   const { finalizeRun } = require('./agent');
   const c = cfg(); const paths = userPaths(user.id); const sig = run.ac.signal;
@@ -324,34 +343,38 @@ async function execute(run, user, message, attachments) {
     };
     await sync();
 
-    const input = [{ type: 'text', text: (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
+    const plan = !!run.plan;
+    const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
     for (const a of attachments) {
       const mime = IMAGE_MIME[path.extname(a.path).toLowerCase()];
       try { const full = resolveInside(paths.files, a.path); if (mime && fs.statSync(full).size <= 6000000) input.push({ type: 'image', data: fs.readFileSync(full).toString('base64'), mime_type: mime }); } catch (_) {}
     }
     const agentConfig = { type: 'antigravity', model: c.model, max_total_tokens: c.budget };
-    let body = { agent: c.agent, input, agent_config: agentConfig, tools: TOOLS, environment: envId || envConfig() };
-    if (envId && prev) body.previous_interaction_id = prev;
+    // Plan mode gets a throwaway sandbox with no code tool and no GitHub token, so the user's files cannot change.
+    const tools = plan ? [{ type: 'google_search' }, { type: 'url_context' }] : TOOLS;
+    let body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: plan ? 'remote' : envId || envConfig() };
+    prev = getLast(run.convId);
+    if (prev) body.previous_interaction_id = prev;
 
     let freshTried = false;
     for (let turn = 0; turn < 8; turn++) {
       const st = { cmdIds: [] }; let r;
       try { r = await withRetry(() => streamOnce(run, c, body, st), sig, onWait); }
       catch (e) {
-        if (e.status === 404 && !freshTried && envId) {
+        if (e.status === 404 && !plan && !freshTried && (envId || prev)) {
           freshTried = true; clearEnv(user.id); clearLast(run.convId); envId = null; prev = null;
           run.text('Your previous sandbox expired, so I started a fresh one.\n\n');
           await sync();
-          body = { agent: c.agent, input, agent_config: agentConfig, tools: TOOLS, environment: envId || envConfig() };
+          body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: envId || envConfig() };
           turn -= 1; continue;
         }
         throw e;
       }
-      if (r.envId && r.envId !== envId) { envId = r.envId; setEnv(user.id, envId); }
+      if (!plan && r.envId && r.envId !== envId) { envId = r.envId; setEnv(user.id, envId); }
       if (r.id) setLast(run.convId, r.id);
       await reconcile(run, c, r.id, st);
 
-      if (r.status === 'requires_action' && r.id) {
+      if (!plan && r.status === 'requires_action' && r.id) {
         const calls = await pendingCalls(c, r.id, sig); const results = [];
         for (const fc of calls) {
           const result = fc.name === 'send_file' ? await sendFile(run, c, envId, user.id, fc.args) : { error: 'Unsupported function ' + fc.name };
@@ -375,7 +398,7 @@ async function execute(run, user, message, attachments) {
       const msg = e.friendly ? e.message : 'Something went wrong with the Antigravity agent: ' + String(e.message).slice(0, 240);
       run.blocks.push({ type: 'error', message: msg }); run.emit({ type: 'error', message: msg });
     }
-  } finally { finalizeRun(run); }
+  } finally { if (!run.stopped) await makeTitle(run, c, message); finalizeRun(run); }
 }
 
 async function test() {

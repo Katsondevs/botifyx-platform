@@ -63,7 +63,7 @@ function mount(app) {
       .run(convId, 'user', message, JSON.stringify(attachments), now());
     db.prepare('UPDATE conversations SET updated=? WHERE id=?').run(now(), convId);
 
-    const run = startRun(req.user, convId, message, attachments);
+    const run = startRun(req.user, convId, message, attachments, req.body.plan === true);
     res.json({ runId: run.id, conversationId: convId, title });
   });
 
