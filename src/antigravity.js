@@ -419,6 +419,8 @@ async function sendFile(run, c, envId, userId, args) {
 }
 
 // ---------- the run ----------
+// Sent with every message so the agent keeps the person informed between steps.
+const NARRATE = '[While you work, talk to the user: before each step or group of related steps, say in one short plain sentence what you are about to do, and say at once when you find something important. Do not repeat commands or their output. Skip this for simple questions that need no tools.]';
 const PLAN_ON = '[PLAN MODE IS ON. You may read, list and search workspace files and the web. Do not create, edit or delete anything or run commands; those tools are blocked. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
 const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
 
@@ -457,7 +459,7 @@ async function execute(run, user, message, attachments) {
     envId = await applyPlanLock(c, user.id, envId, !!run.plan, sig);
 
     const plan = !!run.plan;
-    const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
+    const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n' + NARRATE + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
     for (const a of attachments) {
       const mime = IMAGE_MIME[path.extname(a.path).toLowerCase()];
       try { const full = resolveInside(paths.files, a.path); if (mime && fs.statSync(full).size <= 6000000) input.push({ type: 'image', data: fs.readFileSync(full).toString('base64'), mime_type: mime }); } catch (_) {}
