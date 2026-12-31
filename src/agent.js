@@ -93,9 +93,10 @@ class Run {
   }
 }
 
-function startRun(user, convId, message, attachments, plan) {
+function startRun(user, convId, message, attachments, plan, model) {
   const run = new Run('r' + (++runSeq).toString(36) + Math.random().toString(36).slice(2, 8), user.id, convId);
   run.plan = !!plan;
+  run.model = model;
   runs.set(run.id, run);
   userRuns.set(user.id, run);
   Promise.resolve(antigravity.execute(run, user, message, attachments || []))

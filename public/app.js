@@ -6,6 +6,17 @@
   var planBox = $('#plan');
   try { planBox.checked = localStorage.getItem('bx.plan') === '1'; } catch (_) {}
   planBox.onchange = function () { try { localStorage.setItem('bx.plan', planBox.checked ? '1' : '0'); } catch (_) {} };
+  var modelBox = $('#model');
+  function loadModels() {
+    api('/api/models').then(function (r) {
+      var saved = null; try { saved = localStorage.getItem('bx.model'); } catch (_) {}
+      modelBox.textContent = '';
+      r.models.forEach(function (m) { var o = el('option', '', m.replace('gemini-', 'Gemini ').replace(/-/g, ' ')); o.value = m; modelBox.appendChild(o); });
+      modelBox.value = r.models.indexOf(saved) > -1 ? saved : r.selected;
+      modelBox.hidden = !r.models.length;
+    }).catch(function () { modelBox.hidden = true; });
+  }
+  modelBox.onchange = function () { try { localStorage.setItem('bx.model', modelBox.value); } catch (_) {} };
   var liveRoot = null, liveMd = null, statusEl = null, stepEls = {};
 
   function api(url, opt) {
@@ -257,7 +268,7 @@
     if (statusEl) statusEl.remove();
     liveRoot.classList.remove('live');
     liveRoot = statusEl = null;
-    running = false; runId = null; planBox.disabled = false;
+    running = false; runId = null; planBox.disabled = false; loadModels();
     updateSendIcon();
   }
 
@@ -325,7 +336,7 @@
     var text = input.value.trim();
     if (running || (!text && !atts.length)) return;
     if (uploading) return toast('Wait for uploads to finish');
-    var payload = { plan: planBox.checked, message: text, conversationId: convId, attachments: atts.slice() };
+    var payload = { plan: planBox.checked, model: modelBox.value || undefined, message: text, conversationId: convId, attachments: atts.slice() };
     addUser(text, atts.slice());
     input.value = ''; autoSize(); atts = []; renderAtts();
     beginLive();
@@ -467,4 +478,5 @@
   loadConvs();
   showEmpty();
   api('/api/conversations').then(function (r) { if (r.activeConvId) loadConv(r.activeConvId); }).catch(function () {});
+  loadModels();
 })();

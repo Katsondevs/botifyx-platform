@@ -37,7 +37,7 @@ function mount(app) {
   });
 
   // models the Antigravity agent accepts, narrowed to what this key can see
-  const AGENT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.6-flash', 'gemini-3.7-flash', 'gemini-3.8-flash'];
+  const { AGENT_MODELS } = require('./antigravity');
   app.get('/api/admin/models', requireAdmin, async (req, res) => {
     const key = getSecretSetting('gemini_key');
     if (!key) return res.status(400).json({ error: 'Save a Gemini key to load models.' });
@@ -69,6 +69,11 @@ function mount(app) {
 
   app.post('/api/admin/ag-test', requireAdmin, async (req, res) => {
     try { res.json(await require('./antigravity').test()); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  app.post('/api/admin/plan-test', requireAdmin, async (req, res) => {
+    try { res.json(await require('./antigravity').testPlanLock()); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
 

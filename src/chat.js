@@ -39,6 +39,11 @@ function mount(app) {
     res.json({ ok: true });
   });
 
+  app.get('/api/models', requireUser, async (req, res) => {
+    try { res.json(await require('./antigravity').listModels()); }
+    catch (e) { res.status(502).json({ error: e.message }); }
+  });
+
   app.post('/api/chat', requireUser, (req, res) => {
     if (userRuns.get(req.user.id)) return res.status(409).json({ error: 'Agent is already working. Stop it first or wait.' });
     const message = String(req.body.message || '').trim();
@@ -63,7 +68,7 @@ function mount(app) {
       .run(convId, 'user', message, JSON.stringify(attachments), now());
     db.prepare('UPDATE conversations SET updated=? WHERE id=?').run(now(), convId);
 
-    const run = startRun(req.user, convId, message, attachments, req.body.plan === true);
+    const run = startRun(req.user, convId, message, attachments, req.body.plan === true, /^gemini-[\w.-]{1,60}$/.test(req.body.model) ? req.body.model : null);
     res.json({ runId: run.id, conversationId: convId, title });
   });
 

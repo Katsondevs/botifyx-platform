@@ -90,6 +90,11 @@ function view(s){
       api('/api/admin/ag-test',{}).then(function(r){
         msg(ep,'Works. Status '+r.status+', '+r.steps+' steps. Agent said: '+(r.output||'(no text)'));
       }).catch(function(e){msg(ep,e.message,true)}).then(function(){b.disabled=false});
+    }}}),
+    h('button',{class:'btn',text:'Test plan lock',on:{click:function(ev){
+      var b=ev.target; b.disabled=true; msg(ep,'Testing… this can take up to a minute.');
+      api('/api/admin/plan-test',{}).then(function(r){msg(ep,r.result,r.result.indexOf('PASSED')!==0)})
+        .catch(function(e){msg(ep,e.message,true)}).then(function(){b.disabled=false});
     }}})
   ]));
   root.appendChild(ep);

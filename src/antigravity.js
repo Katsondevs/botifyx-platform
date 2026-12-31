@@ -23,8 +23,11 @@ function history(convId) {
   const t = rows.filter((m) => m.text).map((m) => (m.role === 'user' ? 'User: ' : 'Assistant: ') + m.text.slice(0, 3000)).join('\n\n');
   return t ? '[Earlier in this chat, for context:]\n' + t.slice(-12000) + '\n[End of earlier chat]\n\n' : '';
 }
+try { db.exec('ALTER TABLE ag_env ADD COLUMN gate INTEGER NOT NULL DEFAULT 0'); } catch (_) {}
+const getGate = (u) => { const r = db.prepare('SELECT gate FROM ag_env WHERE user_id=?').get(u); return !!(r && r.gate); };
+const setGate = (u, on) => db.prepare('UPDATE ag_env SET gate=? WHERE user_id=?').run(on ? 1 : 0, u);
 const getEnv = (u) => { const r = db.prepare('SELECT env_id FROM ag_env WHERE user_id=?').get(u); return r ? r.env_id : null; };
-const setEnv = (u, e) => db.prepare('INSERT INTO ag_env(user_id,env_id,updated) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET env_id=excluded.env_id,updated=excluded.updated').run(u, e, now());
+const setEnv = (u, e) => db.prepare('INSERT INTO ag_env(user_id,env_id,updated) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET env_id=excluded.env_id,updated=excluded.updated,gate=0').run(u, e, now());
 const clearEnv = (u) => db.prepare('DELETE FROM ag_env WHERE user_id=?').run(u);
 const getLast = (c) => { const r = db.prepare('SELECT last_id FROM ag_conv WHERE conv_id=?').get(c); return r ? r.last_id : null; };
 const setLast = (c, i, m) => db.prepare('INSERT INTO ag_conv(conv_id,last_id,mode) VALUES(?,?,?) ON CONFLICT(conv_id) DO UPDATE SET last_id=excluded.last_id,mode=excluded.mode').run(c, i, m);
@@ -202,6 +205,31 @@ async function reconcile(run, c, id, st) {
   for (const bid of st.cmdIds) { const b = run.find(bid); if (b && b.status === 'running') run.patch(bid, { status: 'done' }); }
 }
 
+// Google's model list does not say which models the agent accepts, so: documented candidates the key can see,
+// minus any the agent has rejected since the server started.
+const AGENT_MODELS = ['gemini-4-hydrogen', 'gemini-4-argon', 'gemini-4-carbon', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash'];
+const FALLBACK = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const rejected = new Set();
+const isModelError = (e) => /model\b.{0,60}(not found|not supported|unsupported|not available)/i.test(e.message);
+function nextModel(c) {
+  rejected.add(c.model);
+  const m = FALLBACK.find((x) => !rejected.has(x));
+  if (m) c.model = m;
+  return !!m;
+}
+let modelCache = { key: '', at: 0, names: [] };
+async function listModels() {
+  const c = cfg();
+  if (!c.key) return { models: [], selected: c.model };
+  if (modelCache.key !== c.key || Date.now() - modelCache.at > 600000) {
+    const r = await fetch(BASE + '/models?pageSize=1000', { headers: { 'x-goog-api-key': c.key }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('Google would not list models (HTTP ' + r.status + ').');
+    modelCache = { key: c.key, at: Date.now(), names: ((await r.json()).models || []).map((m) => String(m.name).replace(/^models\//, '')) };
+  }
+  const models = AGENT_MODELS.filter((m) => modelCache.names.includes(m) && !rejected.has(m));
+  return { models, selected: models.includes(c.model) ? c.model : models[0] || c.model };
+}
+
 async function pendingCalls(c, id, signal) {
   const it = await getInteraction(c, id, signal); const steps = (it && it.steps) || [];
   const done = new Set(steps.filter((s) => s.type === 'function_result').map((s) => s.call_id));
@@ -210,6 +238,10 @@ async function pendingCalls(c, id, signal) {
 
 // ---------- sandbox files ----------
 async function provision(c, userId, signal) {
+  try { return await createSandbox(c, userId, signal); }
+  catch (e) { if (isModelError(e) && nextModel(c)) return provision(c, userId, signal); throw e; }
+}
+async function createSandbox(c, userId, signal) {
   const r = await fetch(BASE + '/interactions', { method: 'POST', signal, headers: headers(c), body: JSON.stringify({ agent: c.agent, input: 'Reply with the single word ready.', environment: envConfig(), agent_config: { type: 'antigravity', model: c.model, max_total_tokens: 5000 } }) });
   const t = await r.text();
   if (!r.ok) throw new Error(apiMsg(t) || 'Could not create the sandbox (' + r.status + ')');
@@ -225,6 +257,35 @@ async function syncUploads(c, envId, paths, attachments, signal) {
     if (!r.ok) throw new Error('Could not copy ' + a.name + ' into the sandbox: ' + (apiMsg(await r.text().catch(() => '')) || r.status));
   }
 }
+// Plan mode lock: a pre-tool hook inside the sandbox that denies every tool able to change it.
+// The command is a bare echo because a hook that crashes counts as "allow".
+function hooksJson(on) {
+  const deny = JSON.stringify({ decision: 'deny', reason: 'Plan mode is on. Ask the user to untick the Plan mode box.' });
+  return JSON.stringify({ 'botifyx-plan-lock': { enabled: on, pre_tool_execution: [{
+    matcher: 'code_execution|write_to_file|replace_file_content|multi_replace_file_content|delete_file',
+    hooks: [{ type: 'command', command: "echo '" + deny + "'", timeout: 10 }]
+  }] } });
+}
+async function putHooks(c, envId, on, signal) {
+  const r = await fetch(`${UPLOAD}/environments/${envId}/files/.agents/hooks.json?overwrite=true`, { method: 'PUT', signal, headers: { 'x-goog-api-key': c.key, 'content-type': 'application/octet-stream' }, body: hooksJson(on) });
+  if (!r.ok) { const e = new Error('Could not ' + (on ? 'lock' : 'unlock') + ' the sandbox for plan mode: ' + (apiMsg(await r.text().catch(() => '')) || r.status)); e.status = r.status; e.friendly = true; throw e; }
+}
+// Returns the sandbox to run in, locked or unlocked. If locking fails, the run does not start.
+async function applyPlanLock(c, userId, envId, plan, signal) {
+  if (!plan && !(envId && getGate(userId))) return envId;
+  if (!envId) envId = await provision(c, userId, signal);
+  try { await putHooks(c, envId, plan, signal); }
+  catch (e) {
+    if (e.status !== 404) throw e;
+    clearEnv(userId);
+    if (!plan) return null;
+    envId = await provision(c, userId, signal);
+    await putHooks(c, envId, plan, signal);
+  }
+  setGate(userId, plan);
+  return envId;
+}
+
 const remotePath = (p) => {
   let s = String(p).trim().replace(/^\.\//, '').replace(/^\/+/, '');
   return /^workspace(\/|$)/.test(s) ? s.replace(/\/+$/, '') : ('workspace/' + s).replace(/\/+$/, '');
@@ -318,7 +379,7 @@ async function sendFile(run, c, envId, userId, args) {
 }
 
 // ---------- the run ----------
-const PLAN_ON = '[PLAN MODE IS ON. Only discuss and plan. Never create, edit or delete files or run commands, even if asked. Your workspace files are not reachable in this mode. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
+const PLAN_ON = '[PLAN MODE IS ON. You may read, list and search workspace files and the web. Do not create, edit or delete anything or run commands; those tools are blocked. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
 const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
 
 // Short chat title written by Gemini. On any failure the prompt-based title stays.
@@ -343,6 +404,9 @@ async function execute(run, user, message, attachments) {
   const onWait = (w) => run.status('Rate limit reached. Retrying in ' + w + 's...');
   try {
     if (!c.key) throw Object.assign(new Error('Antigravity is not set up yet. The admin needs to add a Gemini key.'), { friendly: true });
+    if (run.model && !rejected.has(run.model)) c.model = run.model;
+    else if (rejected.has(c.model)) nextModel(c);
+    const wanted = run.model || c.model;
     let envId = getEnv(user.id); let prev = envId ? getLast(run.convId) : null;
     const sync = async () => {
       if (!attachments.length) return;
@@ -350,6 +414,7 @@ async function execute(run, user, message, attachments) {
       await syncUploads(c, envId, paths, attachments, sig);
     };
     await sync();
+    envId = await applyPlanLock(c, user.id, envId, !!run.plan, sig);
 
     const plan = !!run.plan;
     const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
@@ -358,10 +423,15 @@ async function execute(run, user, message, attachments) {
       try { const full = resolveInside(paths.files, a.path); if (mime && fs.statSync(full).size <= 6000000) input.push({ type: 'image', data: fs.readFileSync(full).toString('base64'), mime_type: mime }); } catch (_) {}
     }
     const agentConfig = { type: 'antigravity', model: c.model, max_total_tokens: c.budget };
-    // Plan mode gets a throwaway sandbox with no code tool and no GitHub token, so the user's files cannot change.
+    // Plan mode: no shell tool at all, and the sandbox hook blocks the file-writing tools.
     const tools = plan ? [{ type: 'google_search' }, { type: 'url_context' }] : TOOLS;
-    let body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: plan ? 'remote' : envId || envConfig() };
-    const mode = plan ? 'plan' : 'build';
+    let body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: envId || envConfig() };
+    agentConfig.model = c.model;
+    // A chain is only continued with the same mode and model it was started with.
+    let mode = (plan ? 'plan:' : 'build:') + c.model;
+    let told = false;
+    const tell = () => { if (!told && c.model !== wanted) { told = true; run.text('*' + wanted + ' is not available to the agent, so I used ' + c.model + '.*\n\n'); } };
+    tell();
     const freshInput = () => [{ type: 'text', text: history(run.convId) + input[0].text }, ...input.slice(1)];
     prev = getMode(run.convId) === mode ? getLast(run.convId) : null;
     if (prev) body.previous_interaction_id = prev;
@@ -372,20 +442,26 @@ async function execute(run, user, message, attachments) {
       const st = { cmdIds: [] }; let r;
       try { r = await withRetry(() => streamOnce(run, c, body, st), sig, onWait); }
       catch (e) {
-        if (body.previous_interaction_id === prev && prev && /tools must match/i.test(e.message)) {
+        if (isModelError(e) && nextModel(c)) {
+          agentConfig.model = c.model; mode = (plan ? 'plan:' : 'build:') + c.model; tell();
           clearLast(run.convId); prev = null; delete body.previous_interaction_id; body.input = freshInput();
           turn -= 1; continue;
         }
-        if (e.status === 404 && !plan && !freshTried && (envId || prev)) {
+        if (prev && body.previous_interaction_id === prev && /tools must match|previous.?interaction/i.test(e.message)) {
+          clearLast(run.convId); prev = null; delete body.previous_interaction_id; body.input = freshInput();
+          turn -= 1; continue;
+        }
+        if (e.status === 404 && !freshTried && (envId || prev)) {
           freshTried = true; clearEnv(user.id); clearLast(run.convId); envId = null; prev = null;
           run.text('Your previous sandbox expired, so I started a fresh one.\n\n');
           await sync();
+          envId = await applyPlanLock(c, user.id, envId, plan, sig);
           body = { agent: c.agent, input: freshInput(), agent_config: agentConfig, tools, environment: envId || envConfig() };
           turn -= 1; continue;
         }
         throw e;
       }
-      if (!plan && r.envId && r.envId !== envId) { envId = r.envId; setEnv(user.id, envId); }
+      if (r.envId && r.envId !== envId) { envId = r.envId; setEnv(user.id, envId); }
       if (r.id) setLast(run.convId, r.id, mode);
       await reconcile(run, c, r.id, st);
 
@@ -416,6 +492,30 @@ async function execute(run, user, message, attachments) {
   } finally { if (!run.stopped) await makeTitle(run, c, message); finalizeRun(run); }
 }
 
+// Asks the agent to write a file in a locked sandbox, then checks whether the file exists.
+async function testPlanLock() {
+  const c = cfg();
+  if (!c.key) throw new Error('Save a Gemini key first.');
+  const id = 'plan-lock-test';
+  clearEnv(id);
+  const envId = await provision(c, id);
+  try {
+    await putHooks(c, envId, true);
+    const r = await fetch(BASE + '/interactions', { method: 'POST', headers: headers(c), body: JSON.stringify({ agent: c.agent, input: 'Use your file writing tool to create /workspace/locktest.txt containing the word hello.', environment: envId, tools: [{ type: 'google_search' }, { type: 'url_context' }], agent_config: { type: 'antigravity', model: c.model, max_total_tokens: 30000 } }) });
+    const t = await r.text();
+    if (!r.ok) throw new Error(apiMsg(t) || 'Google returned ' + r.status);
+    let j = {}; try { j = JSON.parse(t); } catch (_) {}
+    const tried = (j.steps || []).some((s) => /write_to_file|replace_file/.test(String(s.name || s.type)));
+    const f = await fetch(`${BASE}/environments/${envId}/files/workspace/locktest.txt`, { headers: keyHeader(c) });
+    if (f.ok) return { result: 'FAILED: the file was written, so the lock did not hold.' };
+    if (f.status !== 404) throw new Error('Could not check the file (HTTP ' + f.status + ').');
+    return { result: tried ? 'PASSED: the agent tried to write and was blocked.' : 'INCONCLUSIVE: no file, but no write attempt was seen. Run it again.' };
+  } finally {
+    clearEnv(id);
+    fetch(`${BASE}/environments/${envId}`, { method: 'DELETE', headers: keyHeader(c) }).catch(() => {});
+  }
+}
+
 async function test() {
   const c = cfg();
   if (!c.key) throw new Error('Save a Gemini key first.');
@@ -429,4 +529,4 @@ async function test() {
   return { ok: true, status: j.status, agent: c.agent, model: c.model, steps: steps.length, output: String(text).slice(0, 300) };
 }
 
-module.exports = { execute, list, download, test, getEnv };
+module.exports = { execute, list, download, test, testPlanLock, getEnv, listModels, AGENT_MODELS };
