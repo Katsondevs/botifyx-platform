@@ -182,12 +182,11 @@
     st.node.classList.toggle('err', bad);
     st.node.classList.toggle('ok', !run && !bad && d.status !== 'stopped');
     var cmd = d.command || d.code || d.name || 'Command';
-    st.title.textContent = cmd.split('\n')[0];
+    st.title.textContent = run ? 'Running a command' : 'Ran a command';
     st.cmd.textContent = cmd;
-    st.meta.textContent = run ? 'Running' : d.status === 'stopped' ? 'Stopped' : bad && code != null ? 'Failed, exit ' + code : bad ? 'Failed' : 'Done';
+    st.meta.textContent = run ? '' : d.status === 'stopped' ? 'Stopped' : bad && code != null ? 'Failed, exit ' + code : bad ? 'Failed' : '';
     st.out.hidden = !d.output;
     if (st.out.textContent !== (d.output || '')) { st.out.textContent = d.output || ''; st.out.scrollTop = st.out.scrollHeight; }
-    if (!st.touched) setOpen(st, run || bad);
   }
 
   function makeBlock(b) {
@@ -244,13 +243,32 @@
     seg.node.innerHTML = renderMd(seg.raw.slice(0, seg.shown));
     addCopy(seg.node);
   }
+  // fade in newly revealed text; the reply re-renders each frame, so keep each batch's age
+  function softIn(seg) {
+    var now = performance.now(), len = seg.node.textContent.length;
+    seg.marks = (seg.marks || []).filter(function (m) { return now - m.at < 450; });
+    if (len > (seg.len || 0)) seg.marks.push({ from: seg.len || 0, to: len, at: now });
+    seg.len = len;
+    if (!seg.marks.length) return;
+    var walk = document.createTreeWalker(seg.node, 4), list = [], pos = 0, n;
+    while ((n = walk.nextNode())) { list.push([n, pos]); pos += n.length; }
+    list.forEach(function (it) {
+      for (var i = seg.marks.length - 1; i >= 0; i--) {
+        var m = seg.marks[i], a = Math.max(0, m.from - it[1]), b = Math.min(it[0].length, m.to - it[1]);
+        if (a >= b) continue;
+        var part = it[0].splitText(a); part.splitText(b - a);
+        var s = el('span', 'w'); s.style.animationDelay = (m.at - now) + 'ms';
+        part.parentNode.insertBefore(s, part); s.appendChild(part);
+      }
+    });
+  }
   // reveal text a little per frame so bursts from the network read as a steady flow
   function tick() {
     frame = 0;
     var seg = textSeg;
     if (!seg || seg.shown >= seg.raw.length) return;
     seg.shown = calm ? seg.raw.length : Math.min(seg.raw.length, seg.shown + Math.max(3, Math.ceil((seg.raw.length - seg.shown) / 10)));
-    paint(seg); scroll();
+    paint(seg); if (!calm) softIn(seg); scroll();
     if (seg.shown < seg.raw.length) frame = requestAnimationFrame(tick);
   }
   function closeText() {
@@ -285,7 +303,7 @@
     } else if (ev.type === 'block') {
       var b = ev.block || {};
       closeText();
-      if (b.type === 'command' || b.type === 'tool') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); setStatus('Running a command'); }
+      if (b.type === 'command' || b.type === 'tool') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); }
       else { var n = makeBlock(b); if (n) append(n); if (b.type === 'note') setStatus(b.label); }
       scroll();
     } else if (ev.type === 'block_patch' || ev.type === 'output' || ev.type === 'block_end') {
