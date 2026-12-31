@@ -112,10 +112,34 @@ async function* sse(res) {
   }
 }
 
+// Short label for the live activity line, taken from the step Google just started.
+function activity(step) {
+  const t = step.type || '';
+  if (t === 'thought') return 'Thinking';
+  if (t === 'model_output') return 'Writing';
+  if (isCmdCall(t)) return 'Running a command';
+  if (isCmdResult(t)) return 'Reading the output';
+  if (t === 'google_search_call') return 'Searching the web';
+  if (t === 'url_context_call') return 'Reading a web page';
+  if (t === 'function_call') {
+    const a = typeof step.arguments === 'string' ? parseArgs(step.arguments) : step.arguments || {};
+    const file = String(a.TargetFile || a.AbsolutePath || a.file_path || a.path || '').split('/').pop().slice(0, 40);
+    if (/write|replace|edit|delete/i.test(step.name || '')) return (/delete/i.test(step.name) ? 'Deleting ' : 'Editing ') + (file || 'files');
+    if (/view|read|list|find|grep/i.test(step.name || '')) return file ? 'Reading ' + file : 'Looking through files';
+    return 'Using a tool';
+  }
+  return '';
+}
+const summaryText = (c) => (Array.isArray(c) ? c : [c]).map((x) => (x && x.text) || '').join('');
+// Google's docs disagree on whether the agent accepts this, so it is dropped if the API refuses it.
+let summariesOk = true;
+
 function onStart(run, steps, ev, st) {
   const step = ev.step || {}; const s = { type: step.type || '', name: step.name || '', id: null, buf: '' };
   steps[ev.index] = s;
-  if (s.type === 'model_output' || s.type === 'thought') return;
+  const label = activity(step); if (label) run.status(label);
+  if (s.type === 'thought') { const t = summaryText(step.summary || []); if (t) { s.thought = true; run.think(t); } return; }
+  if (s.type === 'model_output') return;
   if (isCmdCall(s.type)) {
     s.id = run.nextId(); st.cmdIds.push(s.id); run.lastCmd = s.id;
     run.addBlock({ type: 'command', id: s.id, command: cmdText(step), output: '', status: 'running', _sent: 0 });
@@ -125,6 +149,7 @@ function onStart(run, steps, ev, st) {
 }
 function onDelta(run, steps, ev) {
   const s = steps[ev.index]; if (!s) return; const d = ev.delta || {};
+  if (d.type === 'thought_summary') { const t = summaryText(d.content || []); if (t) run.think((s.thought ? '' : '\n\n') + t); s.thought = true; return; }
   if (s.type === 'model_output') { if (d.type === 'text' && d.text) run.text(d.text); return; }
   if (isCmdCall(s.type) && s.id) {
     const piece = d.code || d.command || d.arguments_delta || d.text || '';
@@ -423,6 +448,7 @@ async function execute(run, user, message, attachments) {
       try { const full = resolveInside(paths.files, a.path); if (mime && fs.statSync(full).size <= 6000000) input.push({ type: 'image', data: fs.readFileSync(full).toString('base64'), mime_type: mime }); } catch (_) {}
     }
     const agentConfig = { type: 'antigravity', model: c.model, max_total_tokens: c.budget };
+    if (summariesOk) agentConfig.thinking_summaries = 'auto';
     // Plan mode: no shell tool at all, and the sandbox hook blocks the file-writing tools.
     const tools = plan ? [{ type: 'google_search' }, { type: 'url_context' }] : TOOLS;
     let body = { agent: c.agent, input, agent_config: agentConfig, tools, environment: envId || envConfig() };
@@ -442,6 +468,10 @@ async function execute(run, user, message, attachments) {
       const st = { cmdIds: [] }; let r;
       try { r = await withRetry(() => streamOnce(run, c, body, st), sig, onWait); }
       catch (e) {
+        if (agentConfig.thinking_summaries && /thinking.?summaries/i.test(e.message)) {
+          console.error('thought summaries refused:', e.message);
+          summariesOk = false; delete agentConfig.thinking_summaries; turn -= 1; continue;
+        }
         if (isModelError(e) && nextModel(c)) {
           agentConfig.model = c.model; mode = (plan ? 'plan:' : 'build:') + c.model; tell();
           clearLast(run.convId); prev = null; delete body.previous_interaction_id; body.input = freshInput();

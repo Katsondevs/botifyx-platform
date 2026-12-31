@@ -189,7 +189,16 @@
     if (st.out.textContent !== (d.output || '')) { st.out.textContent = d.output || ''; st.out.scrollTop = st.out.scrollHeight; }
   }
 
+  function makeThought(text, open) {
+    var d = el('details', 'item thought'), body = mdNode(text.trim());
+    d.appendChild(el('summary', '', 'Thought process')); d.appendChild(body); d.open = !!open;
+    return { node: d, body: body, raw: text };
+  }
+  var thought = null;
+  function closeThought() { if (thought) { thought.node.open = false; thought = null; } }
+
   function makeBlock(b) {
+    if (b.type === 'thought') return makeThought(b.text).node;
     if (b.type === 'text') { var t = mdNode(b.text); t.classList.add('item', 'say'); return t; }
     if (b.type === 'command' || b.type === 'tool') return makeStep(b).node;
     if (b.type === 'note') return el('div', 'item note', b.label || 'Working');
@@ -272,6 +281,7 @@
     if (seg.shown < seg.raw.length) frame = requestAnimationFrame(tick);
   }
   function closeText() {
+    closeThought();
     if (!textSeg) return;
     textSeg.shown = textSeg.raw.length; paint(textSeg);
     textSeg.node.classList.remove('typing');
@@ -293,7 +303,13 @@
   function onEvent(ev) {
     if (!ev || !ev.type || !liveRoot) return;
     if (ev.type === 'status') setStatus(ev.text);
+    else if (ev.type === 'thought') {
+      if (textSeg) closeText();
+      if (!thought) { thought = makeThought('', true); append(thought.node); }
+      thought.raw += ev.delta || ''; thought.body.innerHTML = renderMd(thought.raw.trim()); scroll();
+    }
     else if (ev.type === 'text') {
+      closeThought();
       if (!textSeg) {
         textSeg = { node: el('div', 'item say md typing'), raw: '', shown: 0 };
         append(textSeg.node); setStatus('Writing');
@@ -304,7 +320,7 @@
       var b = ev.block || {};
       closeText();
       if (b.type === 'command' || b.type === 'tool') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); }
-      else { var n = makeBlock(b); if (n) append(n); if (b.type === 'note') setStatus(b.label); }
+      else { var n = makeBlock(b); if (n) append(n); }
       scroll();
     } else if (ev.type === 'block_patch' || ev.type === 'output' || ev.type === 'block_end') {
       var st = stepEls[ev.id];
@@ -313,7 +329,6 @@
       if (ev.patch) Object.assign(st.data, ev.patch);
       if (ev.type === 'block_end' && st.data.status === 'running') st.data.status = 'done';
       refreshStep(st);
-      if (st.data.status !== 'running') setStatus('Working');
       scroll();
     } else if (ev.type === 'error') {
       closeText(); append(el('div', 'item err-card', ev.message || 'Error')); scroll();

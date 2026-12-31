@@ -29,6 +29,12 @@ class Run {
     else this.blocks.push({ type: 'text', text: delta });
     this.emit({ type: 'text', delta });
   }
+  think(delta) {
+    const l = this.blocks[this.blocks.length - 1];
+    if (l && l.type === 'thought') l.text += delta;
+    else this.blocks.push({ type: 'thought', text: delta });
+    this.emit({ type: 'thought', delta });
+  }
   patch(id, patch) {
     const b = this.find(id);
     if (b) Object.assign(b, patch);

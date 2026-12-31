@@ -40,3 +40,7 @@ button:active,.chip:active,.sidebtn:active{transform:scale(.93);transition-durat
 @keyframes shine{from{background-position:100% 0}to{background-position:-50% 0}}
 .step-body{display:block;border:1px solid var(--line);border-radius:12px;overflow:hidden;height:0;opacity:0;visibility:hidden;interpolate-size:allow-keywords;transition:height .4s var(--ease),opacity .3s,visibility .4s}
 .step.open .step-body{height:auto;opacity:1;visibility:visible}
+/* live activity line and thought summaries */
+.status .label{background:linear-gradient(90deg,var(--muted) 30%,var(--ink) 50%,var(--muted) 70%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 1.6s linear infinite}
+.thought summary{cursor:pointer;color:var(--muted);font-size:14px;line-height:26px}
+.thought .md{color:var(--muted);font-size:14px;margin-top:6px;padding-left:12px;border-left:2px solid var(--line)}
