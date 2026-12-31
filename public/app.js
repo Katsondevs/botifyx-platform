@@ -37,10 +37,33 @@
   function size(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
   var FILE_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
   function isImg(n) { return /\.(png|jpe?g|gif|webp)$/i.test(n || ''); }
+  function ext(n) { var m = /\.([a-z0-9]{1,5})$/i.exec(n || ''); return m ? m[1].toUpperCase() : 'FILE'; }
+  function fileUrl(a) { return '/api/files/download?path=' + encodeURIComponent(a.path || ''); }
+  function meta(a) { return ext(a.name) + (a.size ? ' · ' + size(a.size) : ''); }
+  function fileIcon(name) { var ic = el('span', 'ficon'); ic.innerHTML = FILE_SVG; ic.setAttribute('data-ext', ext(name)); return ic; }
+  var TEXT_EXT = /\.(txt|md|js|jsx|ts|tsx|json|py|html|css|csv|yml|yaml|sh|xml|svg|toml|ini|log|sql|go|rs|java|c|cpp|h|rb|php)$/i;
+  function canPreview(a) { return isImg(a.name) || (TEXT_EXT.test(a.name || '') && !(a.size > 500000)); }
+  // shows a file inside the app; text is only ever set as text, never run
+  function preview(a) {
+    var body = openSheet(a.name || 'File'), src = a.url || fileUrl(a);
+    if (isImg(a.name)) { var im = el('img', 'view-img'); im.alt = a.name; im.src = a.local || (a.url || fileUrl(a) + '&inline=1'); body.appendChild(im); }
+    else {
+      var pre = el('pre', 'view-text', 'Loading…'); body.appendChild(pre);
+      fetch(src).then(function (r) { if (!r.ok) throw new Error('This file is no longer available.'); return r.text(); })
+        .then(function (t) { pre.textContent = t; }).catch(function (e) { pre.textContent = e.message; });
+    }
+    var dl = el('a', 'btn view-dl', 'Download'); dl.href = src; dl.setAttribute('download', a.name || 'download'); body.appendChild(dl);
+  }
   function tile(a) {
-    var t = el('div', 'tile' + (isImg(a.name) && a.path ? ' img' : ''));
-    if (isImg(a.name) && a.path) { var im = el('img'); im.src = '/api/files/download?inline=1&path=' + encodeURIComponent(a.path); im.alt = a.name; t.appendChild(im); }
-    else { var ic = el('div', 'ficon'); ic.innerHTML = FILE_SVG; t.appendChild(ic); var tx = el('div', 'ttxt'); tx.appendChild(el('b', '', a.name)); tx.appendChild(el('span', '', a.size ? size(a.size) : 'File')); t.appendChild(tx); }
+    var img = isImg(a.name), t = el('div', 'tile' + (img ? ' img' : ''));
+    var open = el('button', 'tile-open'); open.type = 'button'; open.title = a.name;
+    if (img) { var im = el('img'); im.src = a.local || fileUrl(a) + '&inline=1'; im.alt = a.name; open.appendChild(im); }
+    else {
+      open.appendChild(fileIcon(a.name));
+      var tx = el('span', 'ttxt'); tx.appendChild(el('b', '', a.name)); tx.appendChild(el('span', '', meta(a))); open.appendChild(tx);
+    }
+    open.onclick = function () { if (a.path && canPreview(a)) preview(a); };
+    t.appendChild(open);
     return t;
   }
   // Only jump when the person acts (send, open a chat, tap the arrow). Never follow the agent's typing.
@@ -127,14 +150,14 @@
   // ---------- message rendering ----------
   function addUser(text, attachments) {
     hideEmpty();
-    var row = el('div', 'msg user'), bubble = el('div', 'bubble');
-    if (text) bubble.textContent = text;
+    var row = el('div', 'msg user');
     if (attachments && attachments.length) {
       var box = el('div', 'atts');
       attachments.forEach(function (a) { box.appendChild(tile(a)); });
-      bubble.appendChild(box);
+      row.appendChild(box);
     }
-    row.appendChild(bubble); msgs.appendChild(row); scroll();
+    if (text) row.appendChild(el('div', 'bubble', text));
+    msgs.appendChild(row); scroll();
   }
 
   function mdNode(text) {
@@ -224,16 +247,16 @@
   }
 
   function makeFileCard(b) {
-    var a = el('a', 'file-card');
-    a.href = b.url || ('/api/files/download?path=' + encodeURIComponent(b.path || ''));
-    a.setAttribute('download', b.name || 'download');
-    var ic = el('div', 'ficon'); ic.innerHTML = FILE_SVG; a.appendChild(ic);
-    var tx = el('div', 'ttxt');
-    tx.appendChild(el('b', '', b.name || 'Download'));
-    tx.appendChild(el('span', '', b.size ? size(b.size) : 'Ready'));
-    a.appendChild(tx);
-    a.appendChild(el('span', 'dl', 'Download'));
-    return a;
+    var card = el('div', 'file-card'), src = b.url || fileUrl(b);
+    var main = el(canPreview(b) ? 'button' : 'a', 'file-main');
+    if (main.tagName === 'BUTTON') { main.type = 'button'; main.onclick = function () { preview(b); }; }
+    else { main.href = src; main.setAttribute('download', b.name || 'download'); }
+    main.appendChild(fileIcon(b.name));
+    var tx = el('span', 'ttxt'); tx.appendChild(el('b', '', b.name || 'Download')); tx.appendChild(el('span', '', meta(b))); main.appendChild(tx);
+    var dl = el('a', 'file-dl'); dl.href = src; dl.setAttribute('download', b.name || 'download'); dl.setAttribute('aria-label', 'Download ' + (b.name || 'file'));
+    dl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
+    card.appendChild(main); card.appendChild(dl);
+    return card;
   }
 
   // ---------- live run ----------
@@ -378,8 +401,9 @@
     var text = input.value.trim();
     if (running || (!text && !atts.length)) return;
     if (uploading) return toast('Wait for uploads to finish');
-    var payload = { plan: planBox.checked, model: modelBox.value || undefined, message: text, conversationId: convId, attachments: atts.slice() };
-    addUser(text, atts.slice());
+    var sent = atts.map(function (a) { return { name: a.name, path: a.path, size: a.size }; });
+    var payload = { plan: planBox.checked, model: modelBox.value || undefined, message: text, conversationId: convId, attachments: sent };
+    addUser(text, sent);
     input.value = ''; autoSize(); atts = []; renderAtts();
     beginLive();
     var mine = gen;
@@ -400,21 +424,31 @@
   // ---------- attachments ----------
   function renderAtts() {
     var box = $('#atts'); box.innerHTML = '';
-    atts.forEach(function (a, i) {
+    atts.forEach(function (a) {
       var t = tile(a);
-      var x = el('button', 'icon', '×'); x.type = 'button'; x.style.marginLeft = '4px';
-      x.onclick = function () { atts.splice(i, 1); renderAtts(); };
+      if (!a.path) { t.classList.add('loading'); var bar = el('i', 'bar'); bar.style.width = (a.progress || 0) + '%'; t.appendChild(bar); a.bar = bar; }
+      var x = el('button', 'tile-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + a.name);
+      x.onclick = function () { atts.splice(atts.indexOf(a), 1); if (a.xhr) a.xhr.abort(); if (a.local) URL.revokeObjectURL(a.local); renderAtts(); };
       t.appendChild(x); box.appendChild(t);
     });
   }
   function uploadFiles(files) {
     Array.prototype.forEach.call(files, function (f) {
-      uploading++;
-      var fd = new FormData(); fd.append('files', f);
-      api('/api/files/upload', { method: 'POST', body: fd }).then(function (r) {
-        (r.files || []).forEach(function (u) { atts.push({ name: u.name, path: u.path, size: u.size }); });
-        renderAtts();
-      }).catch(function (e) { toast(e.message); }).then(function () { uploading--; });
+      var a = { name: f.name, size: f.size, progress: 0 }, xhr = new XMLHttpRequest(), fd = new FormData();
+      if (isImg(f.name)) a.local = URL.createObjectURL(f);
+      a.xhr = xhr; atts.push(a); uploading++; fd.append('files', f);
+      function fail(msg) { var i = atts.indexOf(a); if (i > -1) atts.splice(i, 1); toast(msg); }
+      xhr.open('POST', '/api/files/upload');
+      xhr.upload.onprogress = function (e) { if (e.lengthComputable) { a.progress = Math.round(e.loaded / e.total * 100); if (a.bar) a.bar.style.width = a.progress + '%'; } };
+      xhr.onload = function () {
+        var r = {}; try { r = JSON.parse(xhr.responseText); } catch (_) {}
+        var u = (r.files || [])[0];
+        if (xhr.status === 200 && u) { a.name = u.name; a.path = u.path; a.size = u.size; } else fail(r.error || 'Upload failed');
+      };
+      xhr.onerror = function () { fail('Upload failed. Check your connection.'); };
+      xhr.onloadend = function () { uploading--; delete a.xhr; renderAtts(); };
+      xhr.send(fd);
+      renderAtts();
     });
   }
   $('#plus').onclick = function (e) {
