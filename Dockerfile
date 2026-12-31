@@ -2,7 +2,7 @@
 FROM debian:bookworm-slim AS guest
 RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99botifyx
 
-FROM node:20-bookworm
+FROM node:22-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
