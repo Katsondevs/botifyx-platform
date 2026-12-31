@@ -96,7 +96,7 @@ function fnLabel(name, args) {
 const callLabel = (t) => (t.startsWith('google_search') ? 'Searching the web' : t.startsWith('url_context') ? 'Reading a web page' : t.replace(/_call$/, '').replace(/_/g, ' '));
 
 // a stream that stays open but silent would otherwise leave the chat "Working" forever
-const IDLE_MS = Number(process.env.STREAM_IDLE_MS) || 180000;
+const IDLE_MS = Number(process.env.STREAM_IDLE_MS) || 600000;
 function stalled() {
   const e = new Error('Google stopped responding, so I ended this run. Press Retry to carry on.');
   e.friendly = true; e.retry = true; return e;
