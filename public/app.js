@@ -237,7 +237,8 @@
     liveRoot = el('div', 'msg assistant live');
     statusEl = el('div', 'status'); statusEl.setAttribute('role', 'status');
     var label = el('span', 'label', 'Working'), time = el('span', 'time', '0s'), start = Date.now();
-    statusEl.appendChild(label); statusEl.appendChild(time);
+    var dots = el('span', 'dots'); dots.setAttribute('aria-hidden', 'true'); for (var k = 0; k < 3; k++) dots.appendChild(el('i'));
+    statusEl.appendChild(dots); statusEl.appendChild(label); statusEl.appendChild(time);
     liveRoot.appendChild(statusEl);
     msgs.appendChild(liveRoot);
     ticker = setInterval(function () { var s = Math.floor((Date.now() - start) / 1000); time.textContent = s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }, 1000);
