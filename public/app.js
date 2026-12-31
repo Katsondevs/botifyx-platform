@@ -203,7 +203,15 @@
     if (b.type === 'command' || b.type === 'tool') return makeStep(b).node;
     if (b.type === 'note') return el('div', 'item note', b.label || 'Working');
     if (b.type === 'file' || b.type === 'download') { var w = el('div', 'item file'); w.appendChild(makeFileCard(b)); return w; }
-    if (b.type === 'error') return el('div', 'item err-card', b.message || 'Error');
+    if (b.type === 'error') {
+      var card = el('div', 'item err-card', b.message || 'Error');
+      if (b.retry) {
+        var again = el('button', 'btn', 'Retry'); again.type = 'button';
+        again.onclick = function () { if (!running) { input.value = 'continue'; send(); } };
+        card.appendChild(again);
+      }
+      return card;
+    }
     return null;
   }
 
@@ -332,7 +340,7 @@
       refreshStep(st);
       scroll();
     } else if (ev.type === 'error') {
-      closeText(); append(el('div', 'item err-card', ev.message || 'Error')); scroll();
+      closeText(); append(makeBlock(ev)); scroll();
     } else if (ev.type === 'done') {
       endLive(); scroll(); loadConvs();
       if (es) { es.close(); es = null; }

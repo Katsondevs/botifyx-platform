@@ -84,4 +84,7 @@ try {
 // Flash-Lite became the default model: move existing installs over once
 if (!getSetting('model_default_v2')) { setSetting('ag_model', 'gemini-3.5-flash-lite'); setSetting('model_default_v2', '1'); }
 
+// bigger default token budget: raise existing installs once
+if (!getSetting('budget_default_v2')) { if ((Number(getSetting('ag_budget')) || 0) < 1000000) setSetting('ag_budget', '1000000'); setSetting('budget_default_v2', '1'); }
+
 module.exports = { db, DATA_DIR, SECRET, now, uid, getSetting, setSetting, getSecretSetting, setSecretSetting };

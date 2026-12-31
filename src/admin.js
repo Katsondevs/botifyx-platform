@@ -20,7 +20,7 @@ function mount(app) {
       authed: true,
       gemini: last4(g),
       agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
-      agBudget: Number(getSetting('ag_budget')) || 250000,
+      agBudget: Number(getSetting('ag_budget')) || 1000000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
       agRevision: getSetting('ag_revision') === null ? '2026-05-20' : getSetting('ag_revision'),
       users: db.prepare(
@@ -61,7 +61,7 @@ function mount(app) {
     res.json({
       engine: 'antigravity',
       agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
-      agBudget: Number(getSetting('ag_budget')) || 250000,
+      agBudget: Number(getSetting('ag_budget')) || 1000000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
       agRevision: getSetting('ag_revision') === null ? '2026-05-20' : getSetting('ag_revision')
     });

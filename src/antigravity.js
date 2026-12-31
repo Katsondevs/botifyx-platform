@@ -47,7 +47,7 @@ function cfg() {
     key: getSecretSetting('gemini_key'),
     agent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
     model: getSetting('ag_model') || 'gemini-3.5-flash-lite',
-    budget: Number(getSetting('ag_budget')) || 250000,
+    budget: Number(getSetting('ag_budget')) || 1000000,
     revision: rv === null ? '2026-05-20' : rv
   };
 }
@@ -95,10 +95,23 @@ function fnLabel(name, args) {
 }
 const callLabel = (t) => (t.startsWith('google_search') ? 'Searching the web' : t.startsWith('url_context') ? 'Reading a web page' : t.replace(/_call$/, '').replace(/_/g, ' '));
 
+// a stream that stays open but silent would otherwise leave the chat "Working" forever
+const IDLE_MS = Number(process.env.STREAM_IDLE_MS) || 180000;
+function stalled() {
+  const e = new Error('Google stopped responding, so I ended this run. Press Retry to carry on.');
+  e.friendly = true; e.retry = true; return e;
+}
+async function within(promise) {
+  let t;
+  try { return await Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(stalled()), IDLE_MS); })]); }
+  finally { clearTimeout(t); }
+}
+
 async function* sse(res) {
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+  try {
   for (;;) {
-    const { value, done } = await reader.read();
+    const { value, done } = await within(reader.read());
     if (done) break;
     buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
     let i;
@@ -110,6 +123,7 @@ async function* sse(res) {
       try { const j = JSON.parse(data); if (!j.event_type) j.event_type = ev; yield j; } catch (_) {}
     }
   }
+  } finally { reader.cancel().catch(() => {}); } // release the connection however we leave
 }
 
 // Short label for the live activity line, taken from the step Google just started.
@@ -185,7 +199,7 @@ async function withRetry(fn, signal, onWait) {
 }
 
 async function streamOnce(run, c, body, st) {
-  const res = await fetch(BASE + '/interactions', { method: 'POST', signal: run.ac.signal, headers: headers(c), body: JSON.stringify({ ...body, stream: true }) });
+  const res = await within(fetch(BASE + '/interactions', { method: 'POST', signal: run.ac.signal, headers: headers(c), body: JSON.stringify({ ...body, stream: true }) }));
   if (!res.ok) { const e = new Error(apiMsg(await res.text().catch(() => '')) || 'Antigravity error ' + res.status); e.status = res.status; throw e; }
   const steps = {}; const out = { id: null, status: null, envId: null };
   for await (const ev of sse(res)) {
@@ -198,13 +212,14 @@ async function streamOnce(run, c, body, st) {
     else if (t === 'step.delta') onDelta(run, steps, ev);
     else if (t === 'step.stop') onStop(run, steps, ev);
     else if (t === 'error' || ev.error) throw new Error((ev.error && ev.error.message) || ev.message || 'Antigravity stream error');
+    if (t === 'interaction.completed') break; // finished: do not wait for Google to close the connection
   }
   return out;
 }
 
 async function getInteraction(c, id, signal) {
-  const r = await fetch(`${BASE}/interactions/${encodeURIComponent(id)}`, { headers: keyHeader(c), signal });
-  if (!r.ok) return null;
+  const r = await fetch(`${BASE}/interactions/${encodeURIComponent(id)}`, { headers: keyHeader(c), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)].filter(Boolean)) }).catch((e) => { if (signal && signal.aborted) throw e; return null; });
+  if (!r || !r.ok) return null;
   return r.json().catch(() => null);
 }
 
@@ -517,7 +532,8 @@ async function execute(run, user, message, attachments) {
     } else {
       console.error('antigravity error:', e.message);
       const msg = e.friendly ? e.message : 'Something went wrong with the Antigravity agent: ' + String(e.message).slice(0, 240);
-      run.blocks.push({ type: 'error', message: msg }); run.emit({ type: 'error', message: msg });
+      if (e.retry) clearLast(run.convId); // the stalled interaction cannot be continued, so the next one carries the chat as text
+      run.blocks.push({ type: 'error', message: msg, retry: !!e.retry }); run.emit({ type: 'error', message: msg, retry: !!e.retry });
     }
   } finally { if (!run.stopped) await makeTitle(run, c, message); finalizeRun(run); }
 }
