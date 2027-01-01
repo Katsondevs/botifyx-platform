@@ -13,7 +13,7 @@ class Run {
       id, userId, convId,
       events: [], subs: new Set(), done: false, stopped: false,
       blocks: [], approvals: new Map(), tasks: new Map(), pending: new Map(),
-      timer: null, seq: 0
+      timer: null, seq: 0, startedAt: Date.now(), progressBlock: null
     });
     this.ac = new AbortController();
   }
@@ -29,11 +29,14 @@ class Run {
     else this.blocks.push({ type: 'text', text: delta });
     this.emit({ type: 'text', delta });
   }
-  think(delta) {
-    const l = this.blocks[this.blocks.length - 1];
-    if (l && l.type === 'thought') l.text += delta;
-    else this.blocks.push({ type: 'thought', text: delta });
-    this.emit({ type: 'thought', delta });
+  progress(delta, fresh) {
+    if (!delta) return;
+    if (fresh || !this.progressBlock) {
+      this.progressBlock = { type: 'update', id: this.nextId(), text: '' };
+      this.addBlock(this.progressBlock);
+    }
+    this.progressBlock.text += delta;
+    this.emit({ type: 'block_patch', id: this.progressBlock.id, patch: { text: this.progressBlock.text } });
   }
   patch(id, patch) {
     const b = this.find(id);
@@ -68,6 +71,7 @@ class Run {
     this.emit({ type: 'block_end', id, patch });
   }
   nextId() { this.seq += 1; return 't' + this.seq; }
+  closeProgress() { this.progressBlock = null; }
   // Kept for API compatibility; Antigravity does not ask for per-command approval.
   askApproval(id, command) {
     return new Promise((resolve) => {
@@ -116,11 +120,17 @@ function startRun(user, convId, message, attachments, plan, model) {
 function finalizeRun(run) {
   try {
     if (!run.done) {
+      run.closeProgress();
+      run.addBlock({
+        type: 'run_summary',
+        durationMs: Date.now() - run.startedAt,
+        steps: run.blocks.filter((b) => b.type === 'command' || b.type === 'tool' || b.type === 'note').length
+      });
       const text = run.blocks
         .filter((b) => b.type === 'text')
         .map((b) => b.text)
         .join('');
-      // keep text in place between the steps so reloads match the live view
+      // Persist the ordered activity blocks alongside the final reply for reloads.
       const blocks = run.blocks.map((b) => (b.status === 'running' ? { ...b, status: 'stopped' } : b));
       db.prepare('INSERT INTO messages(conv_id,role,text,blocks,created) VALUES(?,?,?,?,?)')
         .run(run.convId, 'assistant', text, JSON.stringify(blocks), now());

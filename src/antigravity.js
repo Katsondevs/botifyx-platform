@@ -147,23 +147,34 @@ function activity(step) {
 const summaryText = (c) => (Array.isArray(c) ? c : [c]).map((x) => (x && x.text) || '').join('');
 // Google's docs disagree on whether the agent accepts this, so it is dropped if the API refuses it.
 let summariesOk = true;
+function completedLabel(label) {
+  return label.replace(/^Searching\b/, 'Searched').replace(/^Reading\b/, 'Read')
+    .replace(/^Listing\b/, 'Listed').replace(/^Running\b/, 'Ran')
+    .replace(/^Editing\b/, 'Edited').replace(/^Deleting\b/, 'Deleted');
+}
 
 function onStart(run, steps, ev, st) {
   const step = ev.step || {}; const s = { type: step.type || '', name: step.name || '', id: null, buf: '' };
   steps[ev.index] = s;
   const label = activity(step); if (label) run.status(label);
-  if (s.type === 'thought') { const t = summaryText(step.summary || []); if (t) { s.thought = true; run.think(t); } return; }
+  if (s.type === 'thought') { const t = summaryText(step.summary || []); if (t) { s.thought = true; run.progress(t, true); } return; }
+  run.closeProgress();
   if (s.type === 'model_output') return;
   if (isCmdCall(s.type)) {
     s.id = run.nextId(); st.cmdIds.push(s.id); run.lastCmd = s.id;
     run.addBlock({ type: 'command', id: s.id, command: cmdText(step), output: '', status: 'running', _sent: 0 });
   } else if (isCmdResult(s.type)) s.id = run.lastCmd;
-  else if (s.type === 'function_call') { if (s.name !== 'send_file') run.addBlock({ type: 'note', id: run.nextId(), label: fnLabel(s.name, step.arguments), status: 'done' }); }
-  else if (/_call$/.test(s.type)) run.addBlock({ type: 'note', id: run.nextId(), label: callLabel(s.type), status: 'done' });
+  else if (s.type === 'function_call') {
+    s.id = run.nextId(); st.lastTool = s.id;
+    run.addBlock({ type: 'note', id: s.id, label: s.name === 'send_file' ? 'Packaging files' : fnLabel(s.name, step.arguments), status: 'running' });
+  } else if (/_call$/.test(s.type)) {
+    s.id = run.nextId(); st.lastTool = s.id;
+    run.addBlock({ type: 'note', id: s.id, label: callLabel(s.type), status: 'running' });
+  } else if (/_result$/.test(s.type)) s.id = st.lastTool;
 }
 function onDelta(run, steps, ev) {
   const s = steps[ev.index]; if (!s) return; const d = ev.delta || {};
-  if (d.type === 'thought_summary') { const t = summaryText(d.content || []); if (t) run.think((s.thought ? '' : '\n\n') + t); s.thought = true; return; }
+  if (d.type === 'thought_summary') { const t = summaryText(d.content || []); if (t) run.progress(t, !s.thought); s.thought = true; return; }
   if (s.type === 'model_output') { if (d.type === 'text' && d.text) run.text(d.text); return; }
   if (isCmdCall(s.type) && s.id) {
     const piece = d.code || d.command || d.arguments_delta || d.text || '';
@@ -174,9 +185,18 @@ function onDelta(run, steps, ev) {
   }
 }
 function onStop(run, steps, ev) {
-  const s = steps[ev.index]; if (!s || !s.id) return;
+  const s = steps[ev.index]; if (!s) return;
+  if (s.type === 'thought') { run.closeProgress(); return; }
+  if (!s.id) return;
   if (isCmdCall(s.type) && /^\s*\{/.test(s.buf)) { const a = parseArgs(s.buf); const cmd = String(a.code || a.command || a.cmd || ''); if (cmd) run.patch(s.id, { command: cmd }); }
   if (isCmdResult(s.type)) run.patch(s.id, { status: 'done' });
+  else if (s.type !== 'function_call' && !/_call$/.test(s.type)) {
+    const detail = resText(ev.step || {});
+    run.patch(s.id, { status: 'done', label: completedLabel(run.find(s.id).label), ...(detail ? { detail } : {}) });
+  } else if (s.type === 'function_call' || /_call$/.test(s.type)) {
+    const block = run.find(s.id);
+    run.patch(s.id, { status: 'done', label: completedLabel(block.label) });
+  }
 }
 
 async function withRetry(fn, signal, onWait) {
@@ -419,8 +439,7 @@ async function sendFile(run, c, envId, userId, args) {
 }
 
 // ---------- the run ----------
-// Sent with every message so the agent keeps the person informed between steps.
-const NARRATE = '[While you work, talk to the user: before each step or group of related steps, say in one short plain sentence what you are about to do, and say at once when you find something important. Do not repeat commands or their output. Skip this for simple questions that need no tools.]';
+const PROGRESS = '[Keep the user informed with brief progress summaries only when you find a critical issue, need to change scope, or identify a substantially better approach. Do not narrate routine actions or repeat commands and output. Summaries should be concise, user-facing updates, not private reasoning.]';
 const PLAN_ON = '[PLAN MODE IS ON. You may read, list and search workspace files and the web. Do not create, edit or delete anything or run commands; those tools are blocked. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
 const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
 
@@ -459,7 +478,7 @@ async function execute(run, user, message, attachments) {
     envId = await applyPlanLock(c, user.id, envId, !!run.plan, sig);
 
     const plan = !!run.plan;
-    const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n' + NARRATE + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
+    const input = [{ type: 'text', text: (plan ? PLAN_ON : PLAN_OFF) + '\n' + PROGRESS + '\n\n' + (message || '(see attachments)') + (attachments.length ? '\n[Attached files are in the sandbox: ' + attachments.map((a) => '/workspace/' + a.path).join(', ') + ']' : '') }];
     for (const a of attachments) {
       const mime = IMAGE_MIME[path.extname(a.path).toLowerCase()];
       try { const full = resolveInside(paths.files, a.path); if (mime && fs.statSync(full).size <= 6000000) input.push({ type: 'image', data: fs.readFileSync(full).toString('base64'), mime_type: mime }); } catch (_) {}

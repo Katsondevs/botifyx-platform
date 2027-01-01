@@ -135,3 +135,32 @@ button{font-family:inherit}
 :root[data-theme=dark] #side{background:#000;box-shadow:none}
 :root[data-theme=dark] #composer{border-radius:30px}
 :root[data-theme=dark] :is(#new){color:#000}
+
+/* Compact run timeline with the final response kept outside the fold. */
+.msg.assistant.run-activity,.msg.assistant.answer{padding-left:0;gap:8px}
+.msg.assistant.run-activity::before,.msg.assistant.answer::before,
+.run-activity .item::before,.run-activity .status::before{display:none}
+.run-toggle{display:inline-flex;align-items:center;gap:9px;padding:4px 0;border:0;background:none;color:var(--muted);font:500 14px var(--body);text-align:left;cursor:pointer}
+.run-toggle:hover,.activity-toggle:hover{color:var(--ink)}
+.run-toggle .chev,.activity-toggle .chev{width:6px;height:6px;border-width:0 1.5px 1.5px 0}
+.run-toggle[aria-expanded=true]>.chev,.activity-toggle[aria-expanded=true]>.chev{transform:rotate(45deg)}
+.run-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-content{margin:5px 0 8px 3px;padding-left:13px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.run-content[hidden]{display:none}
+.run-content .status{margin:2px 0 0;font-size:13px}
+.run-content .status .dots{width:22px;height:20px}
+.run-content .step{border:0;border-radius:0;background:none;box-shadow:none}
+.run-content .step-head{padding:3px 0;color:var(--muted);gap:9px}
+.run-content .step-title{font:500 14px var(--body);color:inherit}
+.run-content .step-meta{font-size:11px}
+.run-content .step-body{border:0;padding:4px 0 5px}
+.run-content .step-cmd,.run-content .step-out{border:0;border-radius:9px;background:var(--surface);max-height:220px}
+.run-content .step-out{margin-top:4px}
+.activity-line{min-height:24px;font-size:14px;color:var(--muted);line-height:24px;overflow-wrap:anywhere}
+.activity-toggle{display:inline-flex;align-items:center;gap:9px;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.activity-toggle .chev{flex:none}
+.activity-detail{margin:4px 0 7px;padding:9px 11px;border-radius:9px;background:var(--surface);color:var(--muted);font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto}
+.run-update{margin:6px 0 9px;color:var(--ink);line-height:1.55;overflow-wrap:anywhere}
+.run-activity .status .time{font-variant-numeric:tabular-nums}
+.answer .say{margin:0}
+.answer .file{margin-top:4px}

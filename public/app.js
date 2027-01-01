@@ -17,7 +17,8 @@
     }).catch(function () { modelBox.hidden = true; });
   }
   modelBox.onchange = function () { try { localStorage.setItem('bx.model', modelBox.value); } catch (_) {} };
-  var liveRoot = null, liveMd = null, statusEl = null, stepEls = {};
+  var liveRoot = null, liveContent = null, statusEl = null, runToggle = null, runTitle = null;
+  var answerRoot = null, stepEls = {}, activityEls = {}, runStartedAt = 0, runStepCount = 0, runSummary = null;
 
   function api(url, opt) {
     opt = opt || {};
@@ -191,6 +192,7 @@
     cmdBox.appendChild(cmd); cmdBox.appendChild(copyBtn(function () { return cmd.textContent; }));
     body.appendChild(cmdBox); body.appendChild(out);
     node.appendChild(head); node.appendChild(body);
+    head.setAttribute('aria-expanded', 'false');
     head.onclick = function () { st.touched = true; setOpen(st, !node.classList.contains('open')); };
     st.head = head; st.title = title; st.meta = meta; st.cmd = cmd; st.out = out;
     refreshStep(st);
@@ -212,19 +214,45 @@
     if (st.out.textContent !== (d.output || '')) { st.out.textContent = d.output || ''; st.out.scrollTop = st.out.scrollHeight; }
   }
 
-  function makeThought(text, open) {
-    var d = el('details', 'item thought'), body = mdNode(text.trim());
-    d.appendChild(el('summary', '', 'Thought process')); d.appendChild(body); d.open = !!open;
-    return { node: d, body: body, raw: text };
+  function makeActivity(data) {
+    if (data.type === 'update') {
+      var update = el('div', 'item run-update', data.text || '');
+      return { node: update, data: data, refresh: function () { update.textContent = data.text || ''; } };
+    }
+    var root = el('div', 'item activity-line'), plain = el('span', 'activity-label', data.label || 'Working');
+    var button = el('button', 'activity-toggle'), label = el('span', 'activity-label', data.label || 'Working');
+    var chev = el('i', 'chev'); chev.setAttribute('aria-hidden', 'true');
+    var detail = el('pre', 'activity-detail'); detail.hidden = true;
+    button.type = 'button'; button.append(label, chev);
+    button.setAttribute('aria-expanded', 'false');
+    button.onclick = function () {
+      detail.hidden = !detail.hidden;
+      button.setAttribute('aria-expanded', String(!detail.hidden));
+    };
+    root.append(plain, button, detail);
+    var activity = {
+      node: root,
+      data: data,
+      refresh: function () {
+        plain.textContent = data.label || 'Working';
+        label.textContent = data.label || 'Working';
+        var hasDetail = !!(data.detail && data.detail.trim());
+        plain.hidden = hasDetail;
+        button.hidden = !hasDetail;
+        detail.textContent = data.detail || '';
+        if (!hasDetail) detail.hidden = true;
+      }
+    };
+    activity.refresh();
+    return activity;
   }
-  var thought = null;
-  function closeThought() { if (thought) { thought.node.open = false; thought = null; } }
 
   function makeBlock(b) {
-    if (b.type === 'thought') return makeThought(b.text).node;
+    if (b.type === 'thought') return null;
+    if (b.type === 'update' || b.type === 'note') return makeActivity(b).node;
+    if (b.type === 'run_summary') return null;
     if (b.type === 'text') { var t = mdNode(b.text); t.classList.add('item', 'say'); return t; }
     if (b.type === 'command' || b.type === 'tool') return makeStep(b).node;
-    if (b.type === 'note') return el('div', 'item note', b.label || 'Working');
     if (b.type === 'file' || b.type === 'download') { var w = el('div', 'item file'); w.appendChild(makeFileCard(b)); return w; }
     if (b.type === 'error') {
       var card = el('div', 'item err-card', b.message || 'Error');
@@ -239,11 +267,35 @@
   }
 
   function addAssistantStatic(text, blocks) {
-    var row = el('div', 'msg assistant');
-    // chats saved before the ordered timeline kept text apart from the steps
-    if (text && !blocks.some(function (b) { return b.type === 'text'; })) blocks = [{ type: 'text', text: text }].concat(blocks);
-    blocks.forEach(function (b) { var n = makeBlock(b); if (n) row.appendChild(n); });
-    msgs.appendChild(row);
+    // Chats saved before the ordered timeline kept text apart from the steps.
+    if (text && !blocks.some(function (b) { return b.type === 'text'; })) blocks = blocks.concat([{ type: 'text', text: text }]);
+    var activity = blocks.filter(function (b) { return b.type === 'update' || b.type === 'note' || b.type === 'command' || b.type === 'tool'; });
+    var answer = blocks.filter(function (b) { return b.type !== 'update' && b.type !== 'note' && b.type !== 'command' && b.type !== 'tool' && b.type !== 'run_summary' && b.type !== 'thought'; });
+    if (activity.length) {
+      var meta = blocks.find(function (b) { return b.type === 'run_summary'; });
+      var root = el('div', 'msg assistant run-activity'), toggle = el('button', 'run-toggle');
+      var count = meta ? meta.steps : activity.filter(function (b) { return b.type === 'note' || b.type === 'command' || b.type === 'tool'; }).length;
+      var duration = meta ? 'Worked for ' + formatDuration(meta.durationMs) : 'Completed · ' + count + ' steps';
+      toggle.type = 'button'; toggle.setAttribute('aria-expanded', 'false');
+      toggle.append(el('span', 'run-title', duration), el('i', 'chev'));
+      var content = el('div', 'run-content'); content.hidden = true;
+      toggle.onclick = function () { content.hidden = !content.hidden; toggle.setAttribute('aria-expanded', String(!content.hidden)); };
+      activity.forEach(function (b) {
+        if (b.type === 'command' || b.type === 'tool') content.appendChild(makeStep(b).node);
+        else content.appendChild(makeActivity(b).node);
+      });
+      root.append(toggle, content); msgs.appendChild(root);
+    }
+    if (answer.length) {
+      var row = el('div', 'msg assistant answer');
+      answer.forEach(function (b) { var n = makeBlock(b); if (n) row.appendChild(n); });
+      msgs.appendChild(row);
+    }
+  }
+
+  function formatDuration(ms) {
+    var sec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm ' + sec % 60 + 's';
   }
 
   function makeFileCard(b) {
@@ -265,20 +317,33 @@
 
   function beginLive() {
     hideEmpty();
-    liveRoot = el('div', 'msg assistant live');
+    liveRoot = el('div', 'msg assistant run-activity live');
+    runToggle = el('button', 'run-toggle'); runToggle.type = 'button'; runToggle.hidden = true; runToggle.setAttribute('aria-expanded', 'true');
+    runTitle = el('span', 'run-title', 'Working'); runToggle.append(runTitle, el('i', 'chev'));
+    liveContent = el('div', 'run-content');
     statusEl = el('div', 'status'); statusEl.setAttribute('role', 'status');
-    var label = el('span', 'label', 'Working'), time = el('span', 'time', '0s'), start = Date.now();
+    var label = el('span', 'label', 'Starting'), time = el('span', 'time', '0s');
     var dots = el('span', 'dots'); dots.setAttribute('aria-hidden', 'true'); for (var k = 0; k < 3; k++) dots.appendChild(el('i'));
     statusEl.appendChild(dots); statusEl.appendChild(label); statusEl.appendChild(time);
-    liveRoot.appendChild(statusEl);
+    liveContent.appendChild(statusEl);
+    liveRoot.append(runToggle, liveContent);
     msgs.appendChild(liveRoot);
-    ticker = setInterval(function () { var s = Math.floor((Date.now() - start) / 1000); time.textContent = s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }, 1000);
-    stepEls = {}; textSeg = null; stopWanted = false;
+    runStartedAt = Date.now(); runStepCount = 0; runSummary = null;
+    ticker = setInterval(function () { time.textContent = formatDuration(Date.now() - runStartedAt); }, 1000);
+    stepEls = {}; activityEls = {}; textSeg = null; answerRoot = null; stopWanted = false;
     running = true; planBox.disabled = true; updateSendIcon();
     stick = true; scroll(true);
   }
   function setStatus(text) { if (statusEl) statusEl.querySelector('.label').textContent = text || 'Working'; }
-  function append(node) { liveRoot.insertBefore(node, statusEl); }
+  function appendActivity(node) { liveContent.insertBefore(node, statusEl); }
+  function ensureAnswer() {
+    if (!answerRoot) {
+      answerRoot = el('div', 'msg assistant answer');
+      msgs.appendChild(answerRoot);
+    }
+    return answerRoot;
+  }
+  function appendAnswer(node) { ensureAnswer().appendChild(node); }
 
   function paint(seg) {
     seg.node.innerHTML = renderMd(seg.raw.slice(0, seg.shown));
@@ -313,21 +378,34 @@
     if (seg.shown < seg.raw.length) frame = requestAnimationFrame(tick);
   }
   function closeText() {
-    closeThought();
     if (!textSeg) return;
     textSeg.shown = textSeg.raw.length; paint(textSeg);
     textSeg.node.classList.remove('typing');
     textSeg = null;
   }
 
-  function endLive() {
+  function endLive(completed) {
     if (!liveRoot) return;
     closeText();
     Object.keys(stepEls).forEach(function (k) { var st = stepEls[k]; if (st.data.status === 'running') { st.data.status = 'stopped'; refreshStep(st); } });
     clearInterval(ticker);
     if (statusEl) statusEl.remove();
     liveRoot.classList.remove('live');
+    if (completed !== false) {
+      var duration = runSummary ? runSummary.durationMs : Date.now() - runStartedAt;
+      var count = runSummary ? runSummary.steps : runStepCount;
+      runTitle.textContent = 'Worked for ' + formatDuration(duration) + ' · ' + count + ' steps';
+      runToggle.hidden = false;
+      runToggle.setAttribute('aria-expanded', 'false');
+      liveContent.hidden = true;
+      var completedToggle = runToggle, completedContent = liveContent;
+      runToggle.onclick = function () {
+        completedContent.hidden = !completedContent.hidden;
+        completedToggle.setAttribute('aria-expanded', String(!completedContent.hidden));
+      };
+    }
     liveRoot = statusEl = null;
+    liveContent = runToggle = runTitle = null;
     running = false; runId = null; planBox.disabled = false; loadModels();
     updateSendIcon();
   }
@@ -335,35 +413,43 @@
   function onEvent(ev) {
     if (!ev || !ev.type || !liveRoot) return;
     if (ev.type === 'status') setStatus(ev.text);
-    else if (ev.type === 'thought') {
-      if (textSeg) closeText();
-      if (!thought) { thought = makeThought('', true); append(thought.node); }
-      thought.raw += ev.delta || ''; thought.body.innerHTML = renderMd(thought.raw.trim()); scroll();
-    }
+    else if (ev.type === 'thought') return;
     else if (ev.type === 'text') {
-      closeThought();
       if (!textSeg) {
         textSeg = { node: el('div', 'item say md typing'), raw: '', shown: 0 };
-        append(textSeg.node); setStatus('Writing');
+        appendAnswer(textSeg.node); setStatus('Writing');
       }
       textSeg.raw += ev.delta || '';
       if (!frame) frame = requestAnimationFrame(tick);
     } else if (ev.type === 'block') {
       var b = ev.block || {};
-      closeText();
-      if (b.type === 'command' || b.type === 'tool') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); }
-      else { var n = makeBlock(b); if (n) append(n); }
+      if (b.type === 'run_summary') { runSummary = b; return; }
+      if (b.type === 'command' || b.type === 'tool') {
+        var s = makeStep(b); stepEls[b.id] = s; runStepCount++; appendActivity(s.node);
+      } else if (b.type === 'update' || b.type === 'note') {
+        var a = makeActivity(b); activityEls[b.id] = a; appendActivity(a.node);
+        if (b.type === 'note') runStepCount++;
+      } else {
+        var n = makeBlock(b); if (n) appendAnswer(n);
+      }
       scroll();
     } else if (ev.type === 'block_patch' || ev.type === 'output' || ev.type === 'block_end') {
       var st = stepEls[ev.id];
-      if (!st) return;
-      if (ev.type === 'output') st.data.output = (st.data.output || '') + (ev.chunk || '');
-      if (ev.patch) Object.assign(st.data, ev.patch);
-      if (ev.type === 'block_end' && st.data.status === 'running') st.data.status = 'done';
-      refreshStep(st);
+      if (ev.type === 'block_patch' && ev.patch && ev.patch.steps != null && ev.patch.durationMs != null) { runSummary = ev.patch; return; }
+      if (st) {
+        if (ev.type === 'output') st.data.output = (st.data.output || '') + (ev.chunk || '');
+        if (ev.patch) Object.assign(st.data, ev.patch);
+        if (ev.type === 'block_end' && st.data.status === 'running') st.data.status = 'done';
+        refreshStep(st);
+      } else {
+        var activity = activityEls[ev.id];
+        if (!activity) return;
+        if (ev.patch) Object.assign(activity.data, ev.patch);
+        activity.refresh();
+      }
       scroll();
     } else if (ev.type === 'error') {
-      closeText(); append(makeBlock(ev)); scroll();
+      appendAnswer(makeBlock(ev)); scroll();
     } else if (ev.type === 'done') {
       endLive(); scroll(); loadConvs();
       if (es) { es.close(); es = null; }
@@ -374,7 +460,7 @@
   function detach() {
     gen++;
     if (es) { es.close(); es = null; }
-    endLive();
+    endLive(false);
   }
   function stopRun() {
     stopWanted = true; setStatus('Stopping');
@@ -387,7 +473,7 @@
     es = new EventSource('/api/runs/' + id + '/events');
     es.onmessage = function (e) { try { onEvent(JSON.parse(e.data)); } catch (err) { console.error(err); } };
     es.onerror = function () {
-      if (es && es.readyState === 2) { endLive(); toast('Lost the live connection. Reopen the chat to see the result.'); }
+      if (es && es.readyState === 2) { endLive(false); toast('Lost the live connection. Reopen the chat to see the result.'); }
     };
   }
 
@@ -416,8 +502,8 @@
       if (stopWanted) stopRun();
     }).catch(function (e) {
       if (mine !== gen) return toast(e.message);
-      append(el('div', 'item err-card', e.message));
-      endLive();
+      appendAnswer(el('div', 'item err-card', e.message));
+      endLive(false);
     });
   }
 
