@@ -59,6 +59,28 @@ function view(s){
   }}})]));
   root.appendChild(keys);
 
+  // Clerk
+  var ck=s.clerk||{pk:'',sk:null,on:false,origin:''};
+  var cp=h('div',{class:'panel'},[
+    h('h2',{text:'Clerk sign-in'}),
+    h('p',{class:'muted small',text:'Sign up, log in and password reset through Clerk. In your Clerk dashboard open API Keys, copy both keys here, save, press Test, then turn it on. Existing accounts are matched by email. Your site is '+(ck.origin||'this address')+'. Development instances work on any address; production instances need your own domain.'})
+  ]);
+  var cpk=h('input',{type:'text',value:ck.pk||'',placeholder:'pk_test_... or pk_live_...',autocomplete:'off'});
+  var csk=h('input',{type:'password',placeholder:ck.sk?'Saved ('+ck.sk+'). Paste a new key to replace':'sk_test_... or sk_live_...',autocomplete:'off'});
+  var con=h('input',{type:'checkbox',style:'width:auto'});con.checked=!!ck.on;
+  cp.appendChild(h('div',{class:'row'},[h('label',{text:'Publishable key'},[cpk]),h('label',{text:'Secret key'},[csk])]));
+  cp.appendChild(h('label',{style:'flex-direction:row;align-items:center;gap:10px;color:inherit'},[con,h('span',{text:'Use Clerk for sign-in (turns off the built-in email and password form)'})]));
+  cp.appendChild(h('div',{class:'row'},[
+    h('button',{class:'btn primary',text:'Save Clerk settings',on:{click:function(){
+      api('/api/admin/clerk',{pk:cpk.value,sk:csk.value,on:con.checked}).then(function(r){csk.value='';csk.placeholder=r.sk?'Saved ('+r.sk+')':'sk_test_...';con.checked=r.on;msg(cp,r.on?'Saved. Clerk sign-in is on.':'Saved. Clerk sign-in is off.')}).catch(function(e){con.checked=false;msg(cp,e.message,true)});
+    }}}),
+    h('button',{class:'btn',text:'Test Clerk',on:{click:function(ev){
+      var b=ev.target;b.disabled=true;msg(cp,'Testing...');
+      api('/api/admin/clerk-test',{}).then(function(r){msg(cp,'Works. '+r.mode+' instance at '+r.domain+'.')}).catch(function(e){msg(cp,e.message,true)}).then(function(){b.disabled=false});
+    }}})
+  ]));
+  root.appendChild(cp);
+
   // Antigravity
   var ep=h('div',{class:'panel'},[
     h('h2',{text:'Antigravity agent'}),

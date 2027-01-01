@@ -45,6 +45,7 @@ app.get('/signup', (req, res) => (req.user ? res.redirect('/app') : page(pages.s
 for (const k of ['docs', 'terms', 'privacy', 'billing', 'refunds']) app.get('/' + k, page(pages[k]));
 
 mountAuth(app);
+require('./clerk').mount(app);
 admin.mount(app);
 files.mount(app, requireUser);
 chat.mount(app, requireUser);

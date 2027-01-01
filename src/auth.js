@@ -76,7 +76,9 @@ function limiter({ max, windowMs, key }) {
 }
 
 function mount(app) {
-  app.post('/api/signup', limiter({ max: 10, windowMs: 3600000 }), (req, res) => {
+  const clerkOn = () => require('./clerk').enabled();
+  const useClerk = (req, res, next) => (clerkOn() ? res.status(403).json({ error: 'Use the Clerk sign-in form.' }) : next());
+  app.post('/api/signup', useClerk, limiter({ max: 10, windowMs: 3600000 }), (req, res) => {
     const email = String((req.body && req.body.email) || '').trim().toLowerCase();
     const pw = String((req.body && req.body.password) || '');
     if (!/^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
@@ -88,7 +90,7 @@ function mount(app) {
     res.json({ ok: true });
   });
 
-  app.post('/api/login', limiter({ max: 10, windowMs: 600000 }), (req, res) => {
+  app.post('/api/login', useClerk, limiter({ max: 10, windowMs: 600000 }), (req, res) => {
     const email = String((req.body && req.body.email) || '').trim().toLowerCase();
     const pw = String((req.body && req.body.password) || '');
     const u = db.prepare('SELECT id,pass,disabled FROM users WHERE email=?').get(email);
@@ -101,7 +103,7 @@ function mount(app) {
 
   const logout = (req, res) => { setCookie(req, res, 'bx_session', '', 0); };
   app.post('/api/logout', (req, res) => { logout(req, res); res.json({ ok: true }); });
-  app.get('/logout', (req, res) => { logout(req, res); res.redirect('/'); });
+  app.get('/logout', (req, res) => { logout(req, res); if (clerkOn()) return res.type('html').send(require('./pages').clerkSignOut()); res.redirect('/'); });
 
   app.get('/api/me', requireUser, (req, res) => {
     const u = db.prepare('SELECT email,theme FROM users WHERE id=?').get(req.user.id);
@@ -114,4 +116,4 @@ function mount(app) {
   });
 }
 
-module.exports = { mount, attachUser, requireUser, requireAdmin, isAdmin, userFromReq, hashPassword, verifyPassword, adminToken, setCookie, limiter, cookies };
+module.exports = { sessionToken, SESSION_DAYS, mount, attachUser, requireUser, requireAdmin, isAdmin, userFromReq, hashPassword, verifyPassword, adminToken, setCookie, limiter, cookies };

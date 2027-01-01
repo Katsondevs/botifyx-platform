@@ -94,3 +94,4 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand)}
 .ax{height:30px;width:auto;display:block}
 :root:not([data-theme=dark]) .ax{filter:invert(1)}
 :root[data-theme=dark] :is(h1,h2){background:linear-gradient(180deg,#fff 35%,#8b8b93);-webkit-background-clip:text;background-clip:text;color:transparent}
+.clerk-root{width:100%;display:flex;justify-content:center}

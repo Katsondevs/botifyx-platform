@@ -75,6 +75,8 @@ const setSetting = (k, v) => db.prepare('INSERT INTO settings(key,value) VALUES(
 const getSecretSetting = (k) => { const v = getSetting(k); return v ? decrypt(v) : null; };
 const setSecretSetting = (k, v) => setSetting(k, encrypt(v));
 
+try { db.exec('ALTER TABLE users ADD COLUMN clerk_id TEXT'); } catch (_) {}
+
 // Force Antigravity as the only engine
 try {
   const cur = getSetting('engine');

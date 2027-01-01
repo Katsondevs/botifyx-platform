@@ -78,8 +78,47 @@ function landing() {
 </main>`);
 }
 
+
+// ---------- Clerk pages (used only when Clerk is switched on in admin) ----------
+const clerkBoot = (after) => `<script>
+(function(){
+function fail(m){var e=document.getElementById('err');if(e)e.textContent=String((m&&m.message)||m||'Something went wrong.')}
+var pk=${JSON.stringify(require('./clerk').cfg().pk)};
+var d='';try{d=atob(pk.split('_').slice(2).join('_')).replace(/[$].*$/,'')}catch(x){}
+if(!d){fail('The Clerk publishable key looks wrong.');return}
+var light=document.documentElement.dataset.theme==='light';
+var appearance={variables:light?{colorBackground:'#ffffff',colorText:'#111111',colorPrimary:'#111111',borderRadius:'12px'}:{colorBackground:'#0b0b0c',colorText:'#ffffff',colorTextSecondary:'#9a9aa3',colorPrimary:'#ffffff',colorTextOnPrimaryBackground:'#000000',colorInputBackground:'#151517',colorInputText:'#ffffff',colorNeutral:'#ffffff',borderRadius:'12px'}};
+var s=document.createElement('script');s.async=true;s.crossOrigin='anonymous';
+s.setAttribute('data-clerk-publishable-key',pk);
+s.src='https://'+d+'/npm/@clerk/clerk-js@5/dist/clerk.browser.js';
+s.onload=function(){window.Clerk.load({appearance:appearance}).then(function(){(${after})(window.Clerk)}).catch(fail)};
+s.onerror=function(){fail('Could not load Clerk. Check the publishable key in admin.')};
+document.head.appendChild(s);
+})();
+</script>`;
+
+const clerkPage = (login) => head((login ? 'Log in' : 'Create your account') + ' | Axon', 'Axon account') + `<body class="authbody">
+<main class="auth"><section class="auth-form"><a class="brand" href="/?landing">${MARK}</a>
+<div id="clerk-root" class="clerk-root"></div><p class="err" id="err" role="alert"></p>
+<p class="muted small" style="text-align:center">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p></section>
+<aside class="auth-side"><p class="quote">Describe the work. Watch every step. Keep the result.</p><p>Your agent runs in its own sandbox, and your terminal is a separate Linux that only you sign in to.</p></aside></main>
+${clerkBoot(login
+  ? "function(C){if(C.user){location.href='/auth/done';return}C.mountSignIn(document.getElementById('clerk-root'),{signUpUrl:'/signup',forceRedirectUrl:'/auth/done',fallbackRedirectUrl:'/auth/done'})}"
+  : "function(C){if(C.user){location.href='/auth/done';return}C.mountSignUp(document.getElementById('clerk-root'),{signInUrl:'/login',forceRedirectUrl:'/auth/done',fallbackRedirectUrl:'/auth/done'})}")}
+</body></html>`;
+
+const clerkDone = () => head('Signing in | Axon', 'Signing in') + `<body class="authbody"><main class="auth" style="grid-template-columns:1fr"><section class="auth-form"><a class="brand" href="/?landing">${MARK}</a>
+<p class="muted" id="msg">Signing you in...</p><p class="err" id="err" role="alert"></p><a class="btn" href="/logout" id="out" hidden>Sign out and try again</a></section></main>
+${clerkBoot("function(C){if(!C.session){location.href='/login';return}C.session.getToken().then(function(t){return fetch('/api/clerk/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:t})})}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){if(r.ok){location.href='/app';return}document.getElementById('msg').textContent='';document.getElementById('err').textContent=j.error||'Sign-in failed.';document.getElementById('out').hidden=false})}).catch(function(e){document.getElementById('err').textContent=String((e&&e.message)||e);document.getElementById('out').hidden=false})}")}
+</body></html>`;
+
+const clerkSignOut = () => head('Signing out | Axon', 'Signing out') + `<body class="authbody"><main class="auth" style="grid-template-columns:1fr"><section class="auth-form"><p class="muted">Signing you out...</p><p class="err" id="err"></p></section></main>
+${clerkBoot("function(C){C.signOut().then(function(){location.href='/'}).catch(function(){location.href='/'})}")}
+<script>setTimeout(function(){location.href='/'},6000)</script></body></html>`;
+
 const authPage = (mode) => {
   const login = mode === 'login';
+  if (require('./clerk').enabled()) return clerkPage(login);
   return head((login ? 'Log in' : 'Create your account') + ' | Axon', 'Axon account') + `<body class="authbody">
 <main class="auth"><section class="auth-form"><a class="brand" href="/?landing">${MARK}</a>
 <form id="f" class="card" novalidate>
@@ -135,4 +174,4 @@ const refunds = () => prose('Refund Policy', `<h2>Today</h2><p>Botifyx is free, 
 
 const notFound = () => shell('Not found | Axon', 'Page not found', '<main class="wrap prose"><h1>That page does not exist</h1><p><a href="/?landing">Back to the home page</a></p></main>');
 
-module.exports = { landing, login: () => authPage('login'), signup: () => authPage('signup'), docs, terms, privacy, billing, refunds, notFound };
+module.exports = { clerkDone, clerkSignOut, landing, login: () => authPage('login'), signup: () => authPage('signup'), docs, terms, privacy, billing, refunds, notFound };

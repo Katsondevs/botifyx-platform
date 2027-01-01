@@ -19,6 +19,7 @@ function mount(app) {
     res.json({
       authed: true,
       gemini: last4(g),
+      clerk: { pk: getSetting('clerk_pk') || '', sk: last4(getSecretSetting('clerk_sk')), on: getSetting('clerk_on') === '1', origin: String(req.headers['x-forwarded-proto'] || req.protocol).split(',')[0] + '://' + req.headers.host },
       agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
       agBudget: Number(getSetting('ag_budget')) || 250000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
@@ -65,6 +66,19 @@ function mount(app) {
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
       agRevision: getSetting('ag_revision') === null ? '2026-05-20' : getSetting('ag_revision')
     });
+  });
+
+  app.post('/api/admin/clerk', requireAdmin, (req, res) => {
+    const b = req.body || {};
+    if (typeof b.pk === 'string') setSetting('clerk_pk', b.pk.trim().slice(0, 200));
+    if (typeof b.sk === 'string' && b.sk.trim()) setSecretSetting('clerk_sk', b.sk.trim());
+    const have = !!(getSetting('clerk_pk') && getSecretSetting('clerk_sk'));
+    if (b.on === true && !have) return res.status(400).json({ error: 'Save both Clerk keys before turning Clerk on.' });
+    if (typeof b.on === 'boolean') setSetting('clerk_on', b.on ? '1' : '0');
+    res.json({ pk: getSetting('clerk_pk') || '', sk: last4(getSecretSetting('clerk_sk')), on: getSetting('clerk_on') === '1' });
+  });
+  app.post('/api/admin/clerk-test', requireAdmin, async (req, res) => {
+    try { res.json(await require('./clerk').test()); } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.post('/api/admin/ag-test', requireAdmin, async (req, res) => {
