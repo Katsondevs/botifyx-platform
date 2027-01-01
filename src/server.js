@@ -3,6 +3,7 @@ process.umask(0o077);
 const path = require('path');
 const http = require('http');
 const express = require('express');
+const { db } = require('./db');
 const { attachUser, requireUser, mount: mountAuth } = require('./auth');
 const files = require('./files');
 const chat = require('./chat');
@@ -23,6 +24,10 @@ app.use((req, res, next) => {
   next();
 });
 app.get('/health', (req, res) => res.type('text').send('ok'));
+app.get('/ready', (req, res) => {
+  db.prepare('SELECT 1').get();
+  res.type('text').send('ready');
+});
 app.use(express.json({ limit: '2mb' }));
 app.use(attachUser);
 
