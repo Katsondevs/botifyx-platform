@@ -13,7 +13,7 @@ class Run {
       id, userId, convId,
       events: [], subs: new Set(), done: false, stopped: false,
       blocks: [], approvals: new Map(), tasks: new Map(), pending: new Map(),
-      timer: null, seq: 0
+      timer: null, seq: 0, startedAt: Date.now()
     });
     this.ac = new AbortController();
   }
@@ -116,6 +116,7 @@ function startRun(user, convId, message, attachments, plan, model) {
 function finalizeRun(run) {
   try {
     if (!run.done) {
+      if (run.blocks.length) run.blocks.push({ type: 'worked', seconds: Math.round((Date.now() - run.startedAt) / 1000) });
       const text = run.blocks
         .filter((b) => b.type === 'text')
         .map((b) => b.text)

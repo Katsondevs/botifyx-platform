@@ -148,6 +148,29 @@ const summaryText = (c) => (Array.isArray(c) ? c : [c]).map((x) => (x && x.text)
 // Google's docs disagree on whether the agent accepts this, so it is dropped if the API refuses it.
 let summariesOk = true;
 
+// What a step row shows when it is opened: the edit, the query or the result.
+const cap = (t) => String(t || '').slice(0, 4000);
+function detailOf(args) {
+  const a = typeof args === 'string' ? parseArgs(args) : args || {};
+  const chunks = a.ReplacementChunks || (a.ReplacementContent != null || a.new_string != null ? [a] : null);
+  if (Array.isArray(chunks)) {
+    const mark = (sign, t) => (t ? String(t).split('\n').map((l) => sign + ' ' + l).join('\n') + '\n' : '');
+    return cap(chunks.map((c) => mark('-', c.TargetContent || c.old_string) + mark('+', c.ReplacementContent || c.new_string)).join('\n'));
+  }
+  const text = a.CodeContent || a.content || a.Query || a.query || a.Pattern || a.pattern || a.Url || a.url || a.queries || a.urls || '';
+  return cap(Array.isArray(text) ? text.join('\n') : text);
+}
+function addNote(run, label, args) {
+  const id = run.nextId();
+  run.lastNote = id;
+  run.addBlock({ type: 'note', id, label, detail: detailOf(args), status: 'done' });
+  return id;
+}
+function addResult(run, text) {
+  const b = run.lastNote && run.find(run.lastNote);
+  if (b && typeof text === 'string' && text) run.patch(b.id, { detail: cap(b.detail ? b.detail + '\n' + text : text) });
+}
+
 function onStart(run, steps, ev, st) {
   const step = ev.step || {}; const s = { type: step.type || '', name: step.name || '', id: null, buf: '' };
   steps[ev.index] = s;
@@ -158,13 +181,16 @@ function onStart(run, steps, ev, st) {
     s.id = run.nextId(); st.cmdIds.push(s.id); run.lastCmd = s.id;
     run.addBlock({ type: 'command', id: s.id, command: cmdText(step), output: '', status: 'running', _sent: 0 });
   } else if (isCmdResult(s.type)) s.id = run.lastCmd;
-  else if (s.type === 'function_call') { if (s.name !== 'send_file') run.addBlock({ type: 'note', id: run.nextId(), label: fnLabel(s.name, step.arguments), status: 'done' }); }
-  else if (/_call$/.test(s.type)) run.addBlock({ type: 'note', id: run.nextId(), label: callLabel(s.type), status: 'done' });
+  else if (s.type === 'function_call') { if (s.name !== 'send_file') s.note = addNote(run, fnLabel(s.name, step.arguments), step.arguments); }
+  else if (/_call$/.test(s.type)) s.note = addNote(run, callLabel(s.type), step.arguments);
+  else if (/_result$/.test(s.type) && step.result != null) addResult(run, resText(step));
 }
 function onDelta(run, steps, ev) {
   const s = steps[ev.index]; if (!s) return; const d = ev.delta || {};
   if (d.type === 'thought_summary') { const t = summaryText(d.content || []); if (t) run.think((s.thought ? '' : '\n\n') + t); s.thought = true; return; }
   if (s.type === 'model_output') { if (d.type === 'text' && d.text) run.text(d.text); return; }
+  if (s.note) { if (d.type === 'arguments_delta') s.buf += d.arguments || d.arguments_delta || d.partial_arguments || ''; return; }
+  if (/_result$/.test(s.type) && !isCmdResult(s.type)) { addResult(run, typeof d.result === 'string' ? d.result : d.text); return; }
   if (isCmdCall(s.type) && s.id) {
     const piece = d.code || d.command || d.arguments_delta || d.text || '';
     if (piece) { s.buf += piece; if (!/^\s*\{/.test(s.buf)) run.patch(s.id, { command: s.buf }); }
@@ -174,7 +200,9 @@ function onDelta(run, steps, ev) {
   }
 }
 function onStop(run, steps, ev) {
-  const s = steps[ev.index]; if (!s || !s.id) return;
+  const s = steps[ev.index]; if (!s) return;
+  if (s.note && s.buf) { const detail = detailOf(s.buf); if (detail) run.patch(s.note, { detail }); }
+  if (!s.id) return;
   if (isCmdCall(s.type) && /^\s*\{/.test(s.buf)) { const a = parseArgs(s.buf); const cmd = String(a.code || a.command || a.cmd || ''); if (cmd) run.patch(s.id, { command: cmd }); }
   if (isCmdResult(s.type)) run.patch(s.id, { status: 'done' });
 }
@@ -419,8 +447,8 @@ async function sendFile(run, c, envId, userId, args) {
 }
 
 // ---------- the run ----------
-// Sent with every message so the agent keeps the person informed between steps.
-const NARRATE = '[While you work, talk to the user: before each step or group of related steps, say in one short plain sentence what you are about to do, and say at once when you find something important. Do not repeat commands or their output. Skip this for simple questions that need no tools.]';
+// Style guidance sent with every message. It shapes how the agent talks; nothing is scripted.
+const NARRATE = '[Style: work quietly. Write to the user only when it adds something: your approach at the start of a bigger task, an important finding, a change of plan, and the final result. State the finding or result directly. Do not announce each step, do not begin sentences with "I will" or "I am", and do not repeat commands or their output.]';
 const PLAN_ON = '[PLAN MODE IS ON. You may read, list and search workspace files and the web. Do not create, edit or delete anything or run commands; those tools are blocked. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
 const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
 

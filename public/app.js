@@ -182,49 +182,89 @@
     });
   }
 
-  function makeStep(data) {
-    var node = el('div', 'item step'), head = el('button', 'step-head'); head.type = 'button';
-    var title = el('code', 'step-title'), meta = el('span', 'step-meta'), chev = el('span', 'chev');
-    head.appendChild(title); head.appendChild(meta); head.appendChild(chev);
-    var body = el('div', 'step-body'), cmdBox = el('div', 'codewrap'), cmd = el('pre', 'step-cmd'), out = el('pre', 'step-out');
-    var st = { node: node, data: data, touched: false };
-    cmdBox.appendChild(cmd); cmdBox.appendChild(copyBtn(function () { return cmd.textContent; }));
-    body.appendChild(cmdBox); body.appendChild(out);
+  // one quiet line per step; a chevron appears only when there is something to open
+  function makeRow(cls) {
+    var node = el('div', 'item step ' + cls), head = el('button', 'row'), text = el('span', 'row-t'), body = el('div', 'detail');
+    head.type = 'button'; body.hidden = true;
+    head.appendChild(text); head.appendChild(el('i', 'chev'));
     node.appendChild(head); node.appendChild(body);
-    head.onclick = function () { st.touched = true; setOpen(st, !node.classList.contains('open')); };
-    st.head = head; st.title = title; st.meta = meta; st.cmd = cmd; st.out = out;
-    refreshStep(st);
-    return st;
+    var row = { node: node, body: body };
+    head.onclick = function () { if (head.disabled) return; body.hidden = !body.hidden; head.setAttribute('aria-expanded', !body.hidden); };
+    row.set = function (label, canOpen) {
+      text.textContent = label; head.disabled = !canOpen;
+      if (canOpen) head.setAttribute('aria-expanded', !body.hidden); else head.removeAttribute('aria-expanded');
+    };
+    return row;
   }
-  function setOpen(st, open) { st.node.classList.toggle('open', open); st.head.setAttribute('aria-expanded', open); }
-  function refreshStep(st) {
-    var d = st.data, run = d.status === 'running';
-    var code = d.exitCode != null ? d.exitCode : d.exit_code;
-    var bad = d.ok === false || (code != null && code !== 0);
-    st.node.classList.toggle('running', run);
-    st.node.classList.toggle('err', bad);
-    st.node.classList.toggle('ok', !run && !bad && d.status !== 'stopped');
-    var cmd = d.command || d.code || d.name || 'Command';
-    st.title.textContent = run ? 'Running a command' : 'Ran a command';
-    st.cmd.textContent = cmd;
-    st.meta.textContent = run ? '' : d.status === 'stopped' ? 'Stopped' : bad && code != null ? 'Failed, exit ' + code : bad ? 'Failed' : '';
-    st.out.hidden = !d.output;
-    if (st.out.textContent !== (d.output || '')) { st.out.textContent = d.output || ''; st.out.scrollTop = st.out.scrollHeight; }
+  function makeStep(data) {
+    var isCmd = data.type === 'command' || data.type === 'tool';
+    var row = makeRow(isCmd ? 'cmd' : 'note'), pre = el('pre');
+    row.data = data; row.body.appendChild(pre);
+    if (isCmd) row.body.appendChild(copyBtn(function () { return pre.textContent; }));
+    row.refresh = function () {
+      var d = row.data, label, detail;
+      if (isCmd) {
+        var code = d.exitCode != null ? d.exitCode : d.exit_code, run = d.status === 'running';
+        var bad = d.ok === false || (code != null && code !== 0), cmd = d.command || d.code || d.name || '';
+        label = run ? 'Running a command' : d.status === 'stopped' ? 'Command stopped' : bad ? 'Command failed' : 'Ran a command';
+        detail = (cmd ? '$ ' + cmd : '') + (d.output ? '\n' + d.output : '');
+        row.node.classList.toggle('running', run); row.node.classList.toggle('err', bad);
+      } else {
+        label = String(d.label || 'Working').replace('/workspace/', '');
+        detail = d.detail || '';
+      }
+      if (pre.textContent !== detail) { pre.textContent = detail; pre.scrollTop = pre.scrollHeight; }
+      row.set(label, !!detail);
+    };
+    row.refresh();
+    return row;
   }
 
-  function makeThought(text, open) {
-    var d = el('details', 'item thought'), body = mdNode(text.trim());
-    d.appendChild(el('summary', '', 'Thought process')); d.appendChild(body); d.open = !!open;
-    return { node: d, body: body, raw: text };
+  function makeThought(text) {
+    var row = makeRow('thought'), body = el('div', 'md');
+    row.body.appendChild(body); row.raw = text; row.body.classList.add('prose');
+    row.paint = function (live) {
+      var m = /\*\*(.+?)\*\*/.exec(row.raw), rest = m ? row.raw.replace(m[0], '') : row.raw;
+      body.innerHTML = renderMd(rest.trim());
+      row.node.classList.toggle('running', !!live);
+      row.set(m ? 'Thought: ' + m[1].replace(/\.$/, '') : live ? 'Thinking' : 'Thought', !!rest.trim());
+    };
+    row.paint(false);
+    return row;
   }
   var thought = null;
-  function closeThought() { if (thought) { thought.node.open = false; thought = null; } }
+  function closeThought() { if (thought) { thought.paint(false); thought = null; } }
+
+  // a run folds its steps under one line once it is over
+  function makeRun() {
+    var head = el('button', 'row run-head'), text = el('span', 'row-t', 'Working'), steps = el('div', 'run-steps'), out = el('div', 'run-out');
+    head.type = 'button'; head.hidden = true; head.setAttribute('aria-expanded', 'true');
+    head.appendChild(text); head.appendChild(el('i', 'chev'));
+    head.onclick = function () { steps.hidden = !steps.hidden; head.setAttribute('aria-expanded', !steps.hidden); };
+    return { head: head, text: text, steps: steps, out: out };
+  }
+  function duration(s) { return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; }
+  function place(R, node) {
+    var outside = node.classList.contains('file') || node.classList.contains('err-card');
+    (outside ? R.out : R.steps).appendChild(node);
+    if (node.classList.contains('step')) R.head.hidden = false;
+  }
+  function settle(R, seconds) {
+    var count = R.steps.querySelectorAll('.step').length, answer = [], n = R.steps.lastElementChild;
+    // the text after the last step is the answer, so it stays in view
+    while (n && (!count || n.classList.contains('say'))) { answer.unshift(n); n = n.previousElementSibling; }
+    var first = R.out.firstChild;
+    answer.forEach(function (a) { R.out.insertBefore(a, first); });
+    if (!count) return;
+    R.text.textContent = (seconds != null ? 'Worked for ' + duration(seconds) + ' · ' : '') + count + (count === 1 ? ' step' : ' steps');
+    R.steps.hidden = true; R.head.setAttribute('aria-expanded', 'false');
+  }
 
   function makeBlock(b) {
     if (b.type === 'thought') return makeThought(b.text).node;
     if (b.type === 'text') { var t = mdNode(b.text); t.classList.add('item', 'say'); return t; }
     if (b.type === 'command' || b.type === 'tool') return makeStep(b).node;
-    if (b.type === 'note') return el('div', 'item note', b.label || 'Working');
+    if (b.type === 'note') return makeStep(b).node;
     if (b.type === 'file' || b.type === 'download') { var w = el('div', 'item file'); w.appendChild(makeFileCard(b)); return w; }
     if (b.type === 'error') {
       var card = el('div', 'item err-card', b.message || 'Error');
@@ -242,7 +282,10 @@
     var row = el('div', 'msg assistant');
     // chats saved before the ordered timeline kept text apart from the steps
     if (text && !blocks.some(function (b) { return b.type === 'text'; })) blocks = [{ type: 'text', text: text }].concat(blocks);
-    blocks.forEach(function (b) { var n = makeBlock(b); if (n) row.appendChild(n); });
+    var R = makeRun(), seconds = null;
+    row.appendChild(R.head); row.appendChild(R.steps); row.appendChild(R.out);
+    blocks.forEach(function (b) { if (b.type === 'worked') { seconds = b.seconds; return; } var n = makeBlock(b); if (n) place(R, n); });
+    settle(R, seconds);
     msgs.appendChild(row);
   }
 
@@ -260,14 +303,16 @@
   }
 
   // ---------- live run ----------
-  var textSeg = null, frame = 0, ticker = 0, stopWanted = false, gen = 0;
+  var textSeg = null, runView = null, startedAt = 0, frame = 0, ticker = 0, stopWanted = false, gen = 0;
   var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function beginLive() {
     hideEmpty();
     liveRoot = el('div', 'msg assistant live');
     statusEl = el('div', 'status'); statusEl.setAttribute('role', 'status');
-    var label = el('span', 'label', 'Working'), time = el('span', 'time', '0s'), start = Date.now();
+    var label = el('span', 'label', 'Working'), time = el('span', 'time', '0s'), start = startedAt = Date.now();
+    runView = makeRun();
+    liveRoot.appendChild(runView.head); liveRoot.appendChild(runView.steps); liveRoot.appendChild(runView.out);
     var dots = el('span', 'dots'); dots.setAttribute('aria-hidden', 'true'); for (var k = 0; k < 3; k++) dots.appendChild(el('i'));
     statusEl.appendChild(dots); statusEl.appendChild(label); statusEl.appendChild(time);
     liveRoot.appendChild(statusEl);
@@ -278,7 +323,7 @@
     stick = true; scroll(true);
   }
   function setStatus(text) { if (statusEl) statusEl.querySelector('.label').textContent = text || 'Working'; }
-  function append(node) { liveRoot.insertBefore(node, statusEl); }
+  function append(node) { place(runView, node); }
 
   function paint(seg) {
     seg.node.innerHTML = renderMd(seg.raw.slice(0, seg.shown));
@@ -323,7 +368,8 @@
   function endLive() {
     if (!liveRoot) return;
     closeText();
-    Object.keys(stepEls).forEach(function (k) { var st = stepEls[k]; if (st.data.status === 'running') { st.data.status = 'stopped'; refreshStep(st); } });
+    Object.keys(stepEls).forEach(function (k) { var st = stepEls[k]; if (st.data.status === 'running') { st.data.status = 'stopped'; st.refresh(); } });
+    settle(runView, Math.round((Date.now() - startedAt) / 1000));
     clearInterval(ticker);
     if (statusEl) statusEl.remove();
     liveRoot.classList.remove('live');
@@ -337,8 +383,8 @@
     if (ev.type === 'status') setStatus(ev.text);
     else if (ev.type === 'thought') {
       if (textSeg) closeText();
-      if (!thought) { thought = makeThought('', true); append(thought.node); }
-      thought.raw += ev.delta || ''; thought.body.innerHTML = renderMd(thought.raw.trim()); scroll();
+      if (!thought) { thought = makeThought(''); append(thought.node); }
+      thought.raw += ev.delta || ''; thought.paint(true); scroll();
     }
     else if (ev.type === 'text') {
       closeThought();
@@ -351,7 +397,7 @@
     } else if (ev.type === 'block') {
       var b = ev.block || {};
       closeText();
-      if (b.type === 'command' || b.type === 'tool') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); }
+      if (b.type === 'command' || b.type === 'tool' || b.type === 'note') { var s = makeStep(b); stepEls[b.id] = s; append(s.node); }
       else { var n = makeBlock(b); if (n) append(n); }
       scroll();
     } else if (ev.type === 'block_patch' || ev.type === 'output' || ev.type === 'block_end') {
@@ -360,7 +406,7 @@
       if (ev.type === 'output') st.data.output = (st.data.output || '') + (ev.chunk || '');
       if (ev.patch) Object.assign(st.data, ev.patch);
       if (ev.type === 'block_end' && st.data.status === 'running') st.data.status = 'done';
-      refreshStep(st);
+      st.refresh();
       scroll();
     } else if (ev.type === 'error') {
       closeText(); append(makeBlock(ev)); scroll();

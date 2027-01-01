@@ -79,3 +79,27 @@ button:active,.chip:active,.sidebtn:active{transform:scale(.93);transition-durat
 .view-text{max-height:60vh;overflow:auto;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font:12.5px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word}
 .view-dl{display:block;text-align:center;margin-top:12px}
 #atts,.msg.user .atts{align-items:flex-end}
+
+/* run view: a centred column of quiet lines */
+#messages{box-sizing:border-box;width:100%;max-width:660px!important;margin-inline:auto!important;padding-inline:clamp(24px,7vw,40px)!important}
+.msg.assistant{display:block;padding-left:0}
+.msg.assistant::before,.msg.assistant .item::before{display:none}
+.msg.assistant .item{margin:0}
+.run-steps>.say,.run-out>*{margin:10px 0!important}
+.msg.assistant .step{border:0;background:none;box-shadow:none;border-radius:0;animation:rowin .25s both}
+@keyframes rowin{from{opacity:0;transform:translateY(4px)}}
+button.row{display:inline-flex;align-items:center;gap:9px;max-width:100%;padding:4px 0;background:none;border:0;color:var(--muted);font:14px/1.6 var(--body);text-align:left;cursor:pointer}
+button.row[hidden],.msg.assistant .detail[hidden],.run-steps[hidden]{display:none}
+button.row:hover:not(:disabled){color:var(--ink)}
+button.row:disabled{cursor:default}
+button.row:disabled .chev{display:none}
+.row-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .chev{flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+.row[aria-expanded=true] .chev{transform:rotate(45deg)}
+.step.err button.row{color:var(--bad)}
+.step.running .row-t{background:linear-gradient(90deg,var(--muted) 30%,var(--ink) 50%,var(--muted) 70%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shine 1.6s linear infinite}
+.detail{position:relative;margin:2px 0 8px;border-radius:12px;background:var(--surface)}
+.detail pre{margin:0;padding:10px 12px;max-height:240px;overflow:auto;background:none;border:0;font:12.5px/1.6 var(--mono);color:var(--muted);white-space:pre-wrap;word-break:break-word}
+.detail:hover .copy{opacity:1}
+.detail.prose{padding:10px 12px;color:var(--muted);font-size:14px}
+.msg.assistant .step{border:0!important;background:none!important;box-shadow:none!important}
