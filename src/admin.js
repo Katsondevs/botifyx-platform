@@ -19,6 +19,7 @@ function mount(app) {
     res.json({
       authed: true,
       gemini: last4(g),
+      groq: last4(getSecretSetting('groq_key')),
       agModel: getSetting('ag_model') || 'gemini-3.5-flash-lite',
       agBudget: Number(getSetting('ag_budget')) || 1000000,
       agAgent: getSetting('ag_agent') || 'antigravity-preview-09-2026',
@@ -33,7 +34,16 @@ function mount(app) {
     const b = req.body || {};
     if (typeof b.gemini === 'string' && b.gemini.trim()) setSecretSetting('gemini_key', b.gemini.trim());
     if (b.clearGemini) setSetting('gemini_key', '');
-    res.json({ gemini: last4(getSecretSetting('gemini_key')) });
+    if (typeof b.groq === 'string' && b.groq.trim()) setSecretSetting('groq_key', b.groq.trim());
+    if (b.clearGroq) setSetting('groq_key', '');
+    res.json({ gemini: last4(getSecretSetting('gemini_key')), groq: last4(getSecretSetting('groq_key')) });
+  });
+
+  app.post('/api/admin/test-groq', requireAdmin, async (req, res) => {
+    const key = getSecretSetting('groq_key');
+    if (!key) return res.status(400).json({ error: 'Save a Groq key first.' });
+    try { res.json({ title: await require('./titles').groqTitle(key, 'Help me build a to-do list app') }); }
+    catch (e) { res.status(400).json({ error: 'Groq test failed: ' + e.message }); }
   });
 
   // models the Antigravity agent accepts, narrowed to what this key can see

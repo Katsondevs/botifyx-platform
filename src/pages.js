@@ -121,7 +121,7 @@ const terms = () => prose('Terms of Service', `<p>These terms are a draft and sh
 const privacy = () => prose('Privacy Policy', `<p>This policy is a draft and should be reviewed by a qualified lawyer before Botifyx opens to the public.</p>
 <h2>What we collect</h2><p>Your email address, a hashed version of your password, your conversations, the files you upload or that agents create, and a log of what agents did in your workspace. We use a session cookie to keep you logged in.</p>
 <h2>How we use it</h2><p>To run the service, keep your account secure, fix problems and prevent abuse. We do not sell your data.</p>
-<h2>Service providers</h2><p>Your messages, and the file contents and command output that the agent reads, are sent to Google (Gemini / Antigravity) to generate responses. Their own terms and privacy policies apply to that processing.</p>
+<h2>Service providers</h2><p>Your messages, and the file contents and command output that the agent reads, are sent to Google (Gemini / Antigravity) to generate responses. Their own terms and privacy policies apply to that processing. We also use third-party AI providers to process your messages.</p>
 <h2>Retention and deletion</h2><p>We keep your data while your account is active. You can delete conversations and files yourself in the app, and you can ask us to delete your account and data.</p>
 <h2>Security</h2><p>Passwords are hashed and provider API keys are encrypted at rest. No system is perfectly secure, so do not put secrets you cannot afford to lose into your workspace.</p>
 <h2>Contact</h2><p>Privacy questions or deletion requests: ${SUPPORT}.</p>`);

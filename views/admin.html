@@ -59,6 +59,19 @@ function view(s){
   }}})]));
   root.appendChild(keys);
 
+  var gq=h('div',{class:'panel'},[h('h2',{text:'Groq key for chat names'}),h('p',{class:'muted small',text:'Names new chats. Without it, a chat is named after its first words.'})]);
+  var gk=h('input',{type:'password',placeholder:s.groq?'Saved ('+s.groq+'). Paste a new key to replace':'Groq API key',autocomplete:'off'});
+  gq.appendChild(h('div',{class:'row'},[h('label',{text:'Groq'},[gk])]));
+  gq.appendChild(h('div',{},[
+    h('button',{class:'btn primary',text:'Save Groq key',on:{click:function(){
+      api('/api/admin/keys',{groq:gk.value}).then(function(r){ gk.value=''; gk.placeholder=r.groq?'Saved ('+r.groq+')':'Groq API key'; msg(gq,'Saved.'); }).catch(function(e){msg(gq,e.message,true)});
+    }}}),
+    h('button',{class:'btn',text:'Test',on:{click:function(){
+      api('/api/admin/test-groq',{}).then(function(r){ msg(gq,'Works. Sample name: '+r.title); }).catch(function(e){msg(gq,e.message,true)});
+    }}})
+  ]));
+  root.appendChild(gq);
+
   // Antigravity
   var ep=h('div',{class:'panel'},[
     h('h2',{text:'Antigravity agent'}),

@@ -44,6 +44,14 @@ function mount(app) {
     catch (e) { res.status(502).json({ error: e.message }); }
   });
 
+  app.patch('/api/conversations/:id', requireUser, (req, res) => {
+    const title = String((req.body || {}).title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!title) return res.status(400).json({ error: 'Enter a name.' });
+    const r = db.prepare('UPDATE conversations SET title=? WHERE id=? AND user_id=?').run(title, req.params.id, req.user.id);
+    if (!r.changes) return res.status(404).json({ error: 'Chat not found.' });
+    res.json({ title });
+  });
+
   app.post('/api/chat', requireUser, (req, res) => {
     if (userRuns.get(req.user.id)) return res.status(409).json({ error: 'Agent is already working. Stop it first or wait.' });
     const message = String(req.body.message || '').trim();
@@ -62,6 +70,7 @@ function mount(app) {
       db.prepare(
         'INSERT INTO conversations(id,user_id,title,created,updated) VALUES(?,?,?,?,?)'
       ).run(convId, req.user.id, title, now(), now());
+      require('./titles').nameChat(convId, message, title);
     }
 
     db.prepare('INSERT INTO messages(conv_id,role,text,blocks,created) VALUES(?,?,?,?,?)')

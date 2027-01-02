@@ -14,14 +14,13 @@
     <button class="btn primary" id="new">New chat</button>
     <div id="convs"></div>
     <div class="side-bot">
-      <button class="sidebtn" id="open-files">Files</button>
       <a class="sidebtn" href="/terminal">Terminal</a>
       <button class="sidebtn gear" id="open-settings" type="button" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
   </aside>
   <div id="scrim"></div>
   <main id="main">
-    <header id="head"><button class="icon" id="menu" aria-label="Open menu">&#9776;</button><span id="title">New chat</span></header>
+    <header id="head"><button class="icon" id="menu" aria-label="Open menu">&#9776;</button><span id="title">New chat</span><button class="icon" id="open-files" type="button" aria-label="Workspace files" title="Workspace files"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11h18l-1.4 8.3a2 2 0 0 1-2 1.7H6.4a2 2 0 0 1-2-1.7L3 11z"/><path d="M5 11V7h5l1.5 2H19v2M7 7V4h10v5M9.5 15h5"/></svg></button></header>
     <div id="chat"><div id="col">
       <div id="empty"><h1>What should we build?</h1><p class="muted">Describe it and watch every command run, live.</p>
         <div class="chips"><button class="chip">Build a to-do list web app and zip it for me</button><button class="chip">Write a Python script that renames files by date</button><button class="chip">Clone a public GitHub repo and explain how it works</button></div></div>

@@ -97,6 +97,19 @@
   function hideEmpty() { $('#empty').hidden = true; }
 
   // ---------- conversation list ----------
+  function rename(row, t, c) {
+    var box = el('input', 'rename'), done = false;
+    box.value = c.title || ''; box.maxLength = 60; box.setAttribute('aria-label', 'Chat name');
+    function finish(save) {
+      if (done) return; done = true;
+      var title = box.value.trim();
+      if (!save || !title || title === c.title) return loadConvs();
+      api('/api/conversations/' + c.id, { method: 'PATCH', body: { title: title } }).then(loadConvs).catch(function (e) { toast(e.message); loadConvs(); });
+    }
+    box.onkeydown = function (e) { if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+    box.onblur = function () { finish(true); };
+    row.replaceChild(box, t); box.focus(); box.select();
+  }
   function loadConvs() {
     return api('/api/conversations').then(function (r) {
       var box = $('#convs'); box.innerHTML = '';
@@ -114,7 +127,10 @@
             loadConvs();
           }).catch(function (err) { toast(err.message); });
         };
-        row.appendChild(t); row.appendChild(x); box.appendChild(row);
+        row.appendChild(t);
+        var ed = el('button', 'x ed', '✎'); ed.type = 'button'; ed.title = 'Rename'; ed.setAttribute('aria-label', 'Rename chat');
+        ed.onclick = function (e) { e.stopPropagation(); rename(row, t, c); };
+        row.appendChild(ed); row.appendChild(x); box.appendChild(row);
       });
     }).catch(function () {});
   }
@@ -459,6 +475,7 @@
       convId = r.conversationId;
       $('#title').textContent = r.title || 'Chat';
       listen(r.runId);
+      setTimeout(function () { if (!document.querySelector('.rename')) loadConvs(); }, 3000);
       if (stopWanted) stopRun();
     }).catch(function (e) {
       if (mine !== gen) return toast(e.message);
@@ -542,26 +559,106 @@
   $('#sheet-x').onclick = function () { $('#modal').hidden = true; };
   $('#modal').onclick = function (e) { if (e.target === $('#modal')) $('#modal').hidden = true; };
 
-  $('#open-files').onclick = function () {
-    document.body.classList.remove('menu');
-    var body = openSheet('Files');
-    body.appendChild(el('p', 'muted', 'Sandbox files live in Google\'s environment. Local uploads appear here and are synced when you chat.'));
-    api('/api/files?path=').then(function (r) {
-      var list = el('div');
-      (r.items || []).forEach(function (f) {
-        var row = el('div', 'setrow');
-        row.appendChild(el('b', '', f.name + (f.type === 'dir' ? '/' : '')));
-        if (f.type !== 'dir') {
-          var a = el('a', 'btn', 'Download');
-          a.href = '/api/files/download?path=' + encodeURIComponent(f.name);
-          row.appendChild(a);
-        }
-        list.appendChild(row);
+  // ---------- workspace files ----------
+  var DL = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>';
+  var KEYWORDS = 'async await break case catch class const continue def default del do elif else enum except export extends false False finally fn for from func function if import in interface is lambda let match new None null not or pass private public raise return self static struct super switch this throw true True try type typeof undefined use var void while with yield';
+  var panel = null, viewer = null;
+  function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // small colouring for common languages; everything is escaped before it is shown
+  function colour(code, name) {
+    var hash = /\.(py|sh|bash|yml|yaml|toml|ini|env|rb)$|Dockerfile$|\.gitignore$/i.test(name);
+    var comment = /\.(html|xml|svg|md)$/i.test(name) ? '<!--[\\s\\S]*?-->' : hash ? '#[^\\n]*' : '\\/\\*[\\s\\S]*?\\*\\/|(?<![:\\\\])\\/\\/[^\\n]*';
+    if (/\.(txt|md|csv|log)$/i.test(name) && !/\.md$/i.test(name)) return esc(code);
+    var re = new RegExp('(' + comment + ')|("(?:\\\\.|[^"\\\\\\n])*"|\'(?:\\\\.|[^\'\\\\\\n])*\'|`(?:\\\\.|[^`\\\\])*`)|\\b(\\d+(?:\\.\\d+)?)\\b|\\b(' + KEYWORDS.split(' ').join('|') + ')\\b', 'g');
+    var html = '', last = 0, m;
+    while ((m = re.exec(code))) {
+      var cls = m[1] ? 'c' : m[2] ? 's' : m[3] ? 'n' : 'k';
+      html += esc(code.slice(last, m.index)) + '<span class="tk-' + cls + '">' + esc(m[0]) + '</span>';
+      last = re.lastIndex;
+    }
+    return html + esc(code.slice(last));
+  }
+  function downloadLink(path, name, cls) {
+    var a = el('a', cls); a.href = '/api/files/download?path=' + encodeURIComponent(path); a.setAttribute('download', name);
+    a.setAttribute('aria-label', 'Download ' + name); a.title = 'Download'; a.innerHTML = DL;
+    return a;
+  }
+  function closeViewer() { if (viewer) { viewer.remove(); viewer = null; } }
+  function closeFiles() { closeViewer(); if (panel) { panel.remove(); panel = null; } }
+  function openViewer(path, name, size) {
+    closeViewer();
+    var mine = viewer = el('div', 'fv'), card = el('div', 'fv-card'), head = el('div', 'fv-head'), body = el('div', 'fv-body');
+    var x = el('button', 'fx', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close file'); x.onclick = closeViewer;
+    head.appendChild(el('b', '', name));
+    var text = null, copy = el('button', 'copy', 'Copy'); copy.type = 'button'; copy.hidden = true;
+    copy.onclick = function () { navigator.clipboard.writeText(text).then(function () { copy.textContent = 'Copied'; }, function () { toast('Could not copy'); }); };
+    head.appendChild(copy); head.appendChild(downloadLink(path, name, 'fx')); head.appendChild(x);
+    card.appendChild(head); card.appendChild(body); mine.appendChild(card);
+    mine.onclick = function (e) { if (e.target === mine) closeViewer(); };
+    document.body.appendChild(mine);
+    function note(t) { body.textContent = ''; body.appendChild(el('p', 'muted fv-note', t)); }
+    var img = /\.(png|jpe?g|gif|webp|svg)$/i.exec(name);
+    if (size > (img ? 8000000 : 500000)) return note('Too large to show here. Use the download button.');
+    note('Opening…');
+    fetch('/api/files/download?path=' + encodeURIComponent(path)).then(function (r) {
+      if (!r.ok) throw new Error('This file could not be opened.');
+      return img ? r.blob() : r.text();
+    }).then(function (d) {
+      if (viewer !== mine) return;
+      body.textContent = '';
+      if (img) {
+        var ext = img[1].toLowerCase(), im = el('img', 'view-img'); im.alt = name;
+        im.src = URL.createObjectURL(new Blob([d], { type: 'image/' + (ext === 'svg' ? 'svg+xml' : ext === 'jpg' ? 'jpeg' : ext) }));
+        body.appendChild(im); return;
+      }
+      if (d.indexOf('\u0000') > -1) return note('This is not a text file. Use the download button.');
+      text = d; copy.hidden = false;
+      var wrap = el('div', 'code'), nums = el('pre', 'nums'), pre = el('pre', 'src');
+      nums.textContent = d.replace(/\n$/, '').split('\n').map(function (_, i) { return i + 1; }).join('\n');
+      pre.innerHTML = colour(d, name);
+      wrap.appendChild(nums); wrap.appendChild(pre); body.appendChild(wrap);
+    }).catch(function (e) { if (viewer === mine) note(e.message); });
+  }
+  // folders load when first opened
+  function loadDir(box, dir) {
+    box.textContent = ''; box.appendChild(el('p', 'muted tnote', 'Loading…'));
+    return api('/api/files?path=' + encodeURIComponent(dir)).then(function (r) {
+      box.textContent = '';
+      var items = r.items || [];
+      if (!items.length) box.appendChild(el('p', 'muted tnote', dir ? 'Empty folder' : 'No files yet. Files appear here once Axon creates them.'));
+      items.forEach(function (f) {
+        var path = dir ? dir + '/' + f.name : f.name, isDir = f.type === 'dir';
+        var item = el('div'), line = el('div', 'tline'), name = el('button', 'tname' + (isDir ? ' dir' : ''));
+        name.type = 'button';
+        if (isDir) name.appendChild(el('i', 'chev'));
+        name.appendChild(el('span', '', f.name));
+        line.appendChild(name); line.appendChild(downloadLink(path, isDir ? f.name + '.zip' : f.name, 'tdl'));
+        item.appendChild(line);
+        if (isDir) {
+          var kids = el('div', 'kids'), inner = el('div', 'kids-in'), loaded = false;
+          kids.appendChild(inner); item.appendChild(kids);
+          name.setAttribute('aria-expanded', 'false');
+          name.onclick = function () {
+            var open = kids.classList.toggle('open'); name.setAttribute('aria-expanded', open);
+            if (open && !loaded) { loaded = true; loadDir(inner, path).catch(function () { loaded = false; }); }
+          };
+        } else name.onclick = function () { openViewer(path, f.name, f.size); };
+        box.appendChild(item);
       });
-      if (!list.childNodes.length) list.appendChild(el('p', 'muted', 'No files yet.'));
-      body.appendChild(list);
-    }).catch(function (e) { body.appendChild(el('p', '', e.message)); });
+    }).catch(function (e) { box.textContent = ''; box.appendChild(el('p', 'muted tnote', e.message)); throw e; });
+  }
+  $('#open-files').onclick = function () {
+    closeFiles();
+    document.body.classList.remove('menu');
+    panel = el('div', 'fp'); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true'); panel.setAttribute('aria-label', 'Workspace files');
+    var head = el('div', 'fp-head'), x = el('button', 'fx', '×'), tree = el('div', 'fp-tree');
+    x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.onclick = closeFiles;
+    head.appendChild(el('b', '', 'Workspace files')); head.appendChild(x);
+    panel.appendChild(head); panel.appendChild(tree); document.body.appendChild(panel);
+    x.focus();
+    loadDir(tree, '').catch(function () {});
   };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (viewer) closeViewer(); else closeFiles(); } });
 
   $('#open-settings').onclick = function () {
     document.body.classList.remove('menu');

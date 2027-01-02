@@ -452,22 +452,6 @@ const NARRATE = '[Style: work quietly. Write to the user only when it adds somet
 const PLAN_ON = '[PLAN MODE IS ON. You may read, list and search workspace files and the web. Do not create, edit or delete anything or run commands; those tools are blocked. When the plan is complete, or if asked to build, tell the user to untick the "Plan mode" box.]';
 const PLAN_OFF = '[Plan mode is off. You may work in the workspace.]';
 
-// Short chat title written by Gemini. On any failure the prompt-based title stays.
-async function makeTitle(run, c, message) {
-  try {
-    const n = db.prepare("SELECT COUNT(*) AS n FROM messages WHERE conv_id=? AND role='user'").get(run.convId).n;
-    if (n !== 1 || !c.key) return;
-    const reply = run.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
-    const text = 'Write a title of 2 to 6 words for this chat. Reply with the title only.\n\nUser: ' + message.slice(0, 1500) + '\n\nAssistant: ' + reply.slice(0, 1500);
-    const r = await fetch(`${BASE}/models/${encodeURIComponent(c.model)}:generateContent`, { method: 'POST', signal: AbortSignal.timeout(8000), headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ text }] }] }) });
-    if (!r.ok) return console.error('title failed: HTTP', r.status);
-    const j = await r.json();
-    const out = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('');
-    const title = out.trim().split('\n')[0].replace(/^["'#*\s]+|["'*.\s]+$/g, '').slice(0, 60);
-    if (title) db.prepare('UPDATE conversations SET title=? WHERE id=?').run(title, run.convId);
-  } catch (e) { console.error('title failed:', e.message); }
-}
-
 async function execute(run, user, message, attachments) {
   const { finalizeRun } = require('./agent');
   const c = cfg(); const paths = userPaths(user.id); const sig = run.ac.signal;
@@ -565,7 +549,7 @@ async function execute(run, user, message, attachments) {
       if (e.retry) clearLast(run.convId); // the stalled interaction cannot be continued, so the next one carries the chat as text
       run.blocks.push({ type: 'error', message: msg, retry: !!e.retry }); run.emit({ type: 'error', message: msg, retry: !!e.retry });
     }
-  } finally { if (!run.stopped) await makeTitle(run, c, message); finalizeRun(run); }
+  } finally { finalizeRun(run); }
 }
 
 // Asks the agent to write a file in a locked sandbox, then checks whether the file exists.
